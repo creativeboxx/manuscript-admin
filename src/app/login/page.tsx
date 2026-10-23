@@ -11,11 +11,25 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const redirectedFrom = searchParams.get("redirectedFrom") || "/dashboard";
 
+  const urlError = searchParams.get("error");
+  const urlErrorDescription = searchParams.get("error_description");
+
+  const getInitialError = () => {
+    if (urlErrorDescription) return urlErrorDescription;
+    if (urlError === "auth-code-error") {
+      return "The authentication link is invalid, expired, or has already been used. Please sign in with your credentials below.";
+    }
+    if (urlError) {
+      return "Authentication failed. Please verify your credentials and sign in.";
+    }
+    return null;
+  };
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(getInitialError);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
