@@ -1,27 +1,20 @@
 .container {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 24px;
 }
 
 .welcomeCard {
-  background: linear-gradient(135deg, rgba(13, 34, 39, 0.9) 0%, rgba(9, 26, 30, 0.7) 100%);
-  border: 1px solid var(--border-medium);
+  background: #ffffff;
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
-  padding: 28px 32px;
+  padding: 24px 28px;
   position: relative;
-  overflow: hidden;
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-xs);
 }
 
 .welcomeGlow {
-  position: absolute;
-  top: -50px;
-  right: -50px;
-  width: 250px;
-  height: 250px;
-  background: radial-gradient(circle, rgba(45, 212, 191, 0.12) 0%, transparent 70%);
-  pointer-events: none;
+  display: none;
 }
 
 .welcomeHeader {
@@ -30,48 +23,44 @@
   align-items: flex-start;
   flex-wrap: wrap;
   gap: 16px;
-  position: relative;
-  z-index: 1;
 }
 
 .welcomeTitle {
-  font-size: 1.625rem;
-  font-weight: 700;
+  font-size: 1.25rem;
+  font-weight: 600;
   color: var(--text-primary);
   letter-spacing: -0.02em;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .welcomeSubtitle {
-  font-size: 0.9375rem;
+  font-size: 0.84375rem;
   color: var(--text-secondary);
-  max-width: 620px;
+  max-width: 680px;
   line-height: 1.5;
 }
 
 .statsGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
 }
 
 .statCard {
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
-  padding: 20px 22px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   transition: all var(--transition-fast);
-  position: relative;
-  overflow: hidden;
+  box-shadow: var(--shadow-xs);
 }
 
 .statCard:hover {
   border-color: var(--border-medium);
-  background: var(--bg-card-hover);
-  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
 }
 
 .statHeader {
@@ -81,54 +70,56 @@
 }
 
 .statLabel {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 .statIconWrapper {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-sm);
-  background: rgba(45, 212, 191, 0.1);
-  border: 1px solid rgba(45, 212, 191, 0.2);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-default);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent-mint);
+  color: var(--text-secondary);
 }
 
 .statValue {
-  font-size: 1.875rem;
-  font-weight: 700;
+  font-size: 1.5rem;
+  font-weight: 600;
   color: var(--text-primary);
   letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
 .statFooter {
-  font-size: 0.75rem;
-  color: var(--text-muted);
+  font-size: 0.71875rem;
+  color: var(--text-tertiary);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .sectionGrid {
   display: grid;
-  grid-template-columns: 2fr 1fr;
-  gap: 24px;
+  grid-template-columns: 1.7fr 1fr;
+  gap: 20px;
 }
 
 .card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
-  padding: 24px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
+  box-shadow: var(--shadow-xs);
 }
 
 .cardHeader {
@@ -138,97 +129,98 @@
 }
 
 .cardTitle {
-  font-size: 1.125rem;
-  font-weight: 700;
+  font-size: 0.9375rem;
+  font-weight: 600;
   color: var(--text-primary);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  letter-spacing: -0.01em;
 }
 
 .configList {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .configItem {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px;
-  background: var(--bg-surface-inset);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  font-size: 0.8125rem;
+  padding: 10px 12px;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  font-size: 0.78125rem;
 }
 
 .configKey {
   color: var(--text-secondary);
-  font-weight: 500;
+  font-weight: 450;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 
 .configVal {
   font-family: var(--font-geist-mono), monospace;
-  color: var(--accent-mint);
-  font-weight: 600;
+  color: var(--text-primary);
+  font-weight: 500;
+  font-size: 0.75rem;
 }
 
 .quickActions {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 
 .actionBtn {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
-  background: var(--bg-surface-inset);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  background: #ffffff;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
   color: var(--text-primary);
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-size: 0.8125rem;
+  font-weight: 450;
   transition: all var(--transition-fast);
 }
 
 .actionBtn:hover {
-  background: var(--bg-card-hover);
+  background: var(--bg-surface-subtle);
   border-color: var(--border-medium);
-  color: var(--accent-mint);
-  transform: translateX(3px);
+  color: #111827;
 }
 
 .actionLeft {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 9px;
 }
 
 .actionIcon {
-  color: var(--accent-mint);
+  color: var(--text-muted);
 }
 
 .noticeBanner {
-  background: rgba(45, 212, 191, 0.06);
-  border: 1px solid rgba(45, 212, 191, 0.2);
-  border-radius: var(--radius-md);
-  padding: 16px 20px;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
   display: flex;
   align-items: flex-start;
-  gap: 14px;
+  gap: 10px;
   color: var(--text-secondary);
-  font-size: 0.8125rem;
-  line-height: 1.5;
+  font-size: 0.78125rem;
+  line-height: 1.45;
 }
 
 .noticeIcon {
-  color: var(--accent-mint);
+  color: var(--text-muted);
   flex-shrink: 0;
   margin-top: 2px;
 }

@@ -50,7 +50,7 @@ export default function SubmissionsPage() {
             Live queue streaming and submission review cards will activate in the moderation milestone.
           </p>
           <div style={{ marginTop: 8 }}>
-            <span className="badge-mint">
+            <span className="badge-neutral">
               <Sparkles size={12} />
               Read-Only Navigation Verified
             </span>

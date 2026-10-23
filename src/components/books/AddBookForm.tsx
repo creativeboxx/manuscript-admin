@@ -309,7 +309,7 @@ export function AddBookForm({ genres }: AddBookFormProps) {
           {/* Section 1: Book Metadata */}
           <div className={styles.sectionTitle}>
             <span>1. Book Metadata</span>
-            <span className="badge-mint">
+            <span className="badge-neutral">
               <Sparkles size={11} /> Required Details
             </span>
           </div>
@@ -478,7 +478,7 @@ export function AddBookForm({ genres }: AddBookFormProps) {
           {/* Section 2: Asset Ingestion */}
           <div className={styles.sectionTitle} style={{ marginTop: 12 }}>
             <span>2. Asset Ingestion (Private Storage)</span>
-            <span className="badge-mint">
+            <span className="badge-neutral">
               <UploadCloud size={11} /> Secure EPUB & Cover
             </span>
           </div>
@@ -535,7 +535,7 @@ export function AddBookForm({ genres }: AddBookFormProps) {
                 </div>
               ) : (
                 <div className={styles.fileActiveInfo}>
-                  <FileText size={20} color="var(--accent-mint)" />
+                  <FileText size={18} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className={styles.fileActiveName}>{epubFile.name}</div>
                     <div className={styles.fileActiveSize}>
@@ -678,7 +678,7 @@ export function AddBookForm({ genres }: AddBookFormProps) {
         <aside className={styles.previewSidebar}>
           <div className={styles.previewHeader}>
             <span>Catalogue Preview</span>
-            <span style={{ fontSize: "0.6875rem", color: "var(--accent-mint)" }}>
+            <span style={{ fontSize: "0.6875rem", color: "var(--text-muted)" }}>
               Live
             </span>
           </div>
@@ -693,7 +693,7 @@ export function AddBookForm({ genres }: AddBookFormProps) {
                 />
               ) : (
                 <>
-                  <BookOpen size={28} color="var(--accent-mint)" />
+                  <BookOpen size={24} />
                   <span
                     style={{
                       fontFamily: "monospace",

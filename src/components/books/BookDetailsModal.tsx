@@ -299,7 +299,7 @@ export function BookDetailsModal({
                 alignItems: "center",
                 gap: 6,
                 fontWeight: 600,
-                color: "var(--accent-mint)",
+                color: "var(--text-primary)",
               }}
             >
               <Shield size={14} />

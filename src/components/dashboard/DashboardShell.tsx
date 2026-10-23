@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Sidebar } from "./Sidebar";
-import { Menu, Database, ShieldCheck } from "lucide-react";
+import { Menu, ShieldCheck } from "lucide-react";
 import headerStyles from "./Header.module.css";
 import shellStyles from "./DashboardShell.module.css";
 
@@ -37,27 +37,26 @@ export function DashboardShell({
               onClick={() => setSidebarOpen(true)}
               aria-label="Open navigation menu"
             >
-              <Menu size={20} />
+              <Menu size={18} />
             </button>
             <div className={headerStyles.titleArea}>
               <div className={headerStyles.breadcrumbs}>
                 <span>Manuscript</span>
-                <span>/</span>
-                <span>Admin Console</span>
+                <span className={headerStyles.breadcrumbSep}>/</span>
+                <span className={headerStyles.breadcrumbCurrent}>Admin Console</span>
               </div>
             </div>
           </div>
 
           <div className={headerStyles.rightSection}>
             <div className={headerStyles.statusPill}>
-              <Database size={13} style={{ color: "var(--accent-mint)" }} />
-              <span>Supabase Live</span>
               <span className={headerStyles.statusDot} />
+              <span>Supabase Connected</span>
             </div>
 
             <div className={headerStyles.badgeMilestone}>
-              <ShieldCheck size={14} />
-              <span>Trusted Server Auth</span>
+              <ShieldCheck size={13} />
+              <span>Trusted SSR Auth</span>
             </div>
           </div>
         </header>

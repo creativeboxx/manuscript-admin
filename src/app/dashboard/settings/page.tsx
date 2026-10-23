@@ -20,7 +20,7 @@ export default async function SettingsPage() {
             Administrative configuration, connected infrastructure, and access control audit.
           </p>
         </div>
-        <span className="badge-mint">
+        <span className="badge-emerald">
           <ShieldCheck size={14} />
           High Security Enforced
         </span>
@@ -80,7 +80,7 @@ export default async function SettingsPage() {
 
             <div className={settingsStyles.fieldItem}>
               <span className={settingsStyles.fieldLabel}>Authorization Guard</span>
-              <span className="badge-mint">Trusted SSR Server-Side</span>
+              <span className="badge-emerald">Trusted SSR Server-Side</span>
             </div>
 
             <div className={settingsStyles.fieldItem}>

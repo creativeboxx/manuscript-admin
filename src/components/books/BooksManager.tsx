@@ -303,7 +303,7 @@ export function BooksManager({
 
       {/* Milestone 4 Active Notice */}
       <div className={styles.disclaimerBanner}>
-        <Sparkles size={18} style={{ flexShrink: 0, color: "var(--accent-mint)" }} />
+        <Sparkles size={16} style={{ flexShrink: 0 }} />
         <span>
           <strong>Milestone 4 Publishing System:</strong> Book creation, private EPUB/cover uploads, metadata editing, asset replacement, and publication controls are active.
         </span>

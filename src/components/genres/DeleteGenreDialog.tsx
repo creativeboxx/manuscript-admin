@@ -122,10 +122,10 @@ export function DeleteGenreDialog({
           <div id="delete-dialog-desc" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <p style={{ color: "var(--text-primary)", fontSize: "0.9375rem", lineHeight: 1.5 }}>
               Are you sure you want to permanently remove{" "}
-              <strong style={{ color: "var(--accent-mint)" }}>{genre.name}</strong> (
+              <strong style={{ color: "var(--text-primary)" }}>{genre.name}</strong> (
               <code
                 style={{
-                  color: "#a7f3d0",
+                  color: "var(--text-secondary)",
                   fontFamily: "ui-monospace, monospace",
                   fontSize: "0.85em",
                 }}

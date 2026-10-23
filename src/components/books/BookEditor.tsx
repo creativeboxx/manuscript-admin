@@ -393,10 +393,10 @@ export function BookEditor({
           <div className={styles.card}>
             <div className={styles.cardHeader}>
               <span className={styles.cardTitle}>
-                <ImageIcon size={16} color="var(--accent-mint)" />
+                <ImageIcon size={15} />
                 Cover Image
               </span>
-              <span className="badge-mint" style={{ fontSize: "0.6875rem" }}>
+              <span className="badge-neutral" style={{ fontSize: "0.6875rem" }}>
                 Private Bucket
               </span>
             </div>
@@ -453,17 +453,17 @@ export function BookEditor({
           <div className={styles.card}>
             <div className={styles.cardHeader}>
               <span className={styles.cardTitle}>
-                <FileText size={16} color="var(--accent-mint)" />
+                <FileText size={15} />
                 EPUB Manuscript
               </span>
-              <span className="badge-mint" style={{ fontSize: "0.6875rem" }}>
+              <span className="badge-neutral" style={{ fontSize: "0.6875rem" }}>
                 published-epubs
               </span>
             </div>
 
             <div className={styles.epubBox}>
               <div className={styles.epubMetaRow}>
-                <ShieldCheck size={16} color="var(--accent-mint)" />
+                <ShieldCheck size={15} />
                 <span>EPUB Container Verified</span>
               </div>
 
@@ -526,7 +526,7 @@ export function BookEditor({
         <form onSubmit={handleSaveMetadata} className={styles.editorForm}>
           <div className={styles.cardHeader} style={{ paddingBottom: 10 }}>
             <span className={styles.cardTitle}>
-              <Sparkles size={16} color="var(--accent-mint)" />
+              <Sparkles size={15} />
               Metadata & Classification
             </span>
             <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>

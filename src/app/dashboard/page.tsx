@@ -29,8 +29,8 @@ export default async function DashboardOverviewPage() {
               genre taxonomy, and author submission pipelines.
             </p>
           </div>
-          <span className="badge-mint">
-            <ShieldCheck size={14} />
+          <span className="badge-neutral">
+            <ShieldCheck size={13} />
             Session: {auth.role}
           </span>
         </div>
@@ -97,10 +97,10 @@ export default async function DashboardOverviewPage() {
         <div className={styles.card}>
           <div className={styles.cardHeader}>
             <h2 className={styles.cardTitle}>
-              <Database size={20} style={{ color: "var(--accent-mint)" }} />
+              <Database size={16} />
               <span>Backend Architecture & Connectivity</span>
             </h2>
-            <span className="badge-mint">Live Configuration</span>
+            <span className="badge-emerald">Live Configuration</span>
           </div>
 
           <div className={styles.configList}>
