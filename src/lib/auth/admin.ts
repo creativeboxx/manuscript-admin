@@ -13,8 +13,7 @@ export interface AdminVerificationResult {
  * Checks if an authenticated user has administrative privileges using trusted server-side validation.
  * Authorization criteria (in order of priority):
  * 1. Supabase trusted `app_metadata.role === 'admin'` or `app_metadata.is_admin === true` (cannot be spoofed from client)
- * 2. Supabase `user_metadata.role === 'admin'`
- * 3. Server-side ADMIN_EMAILS whitelist in .env.local (comma-separated list of admin emails)
+ * 2. Server-side ADMIN_EMAILS whitelist in .env.local (comma-separated list of admin emails)
  */
 export function verifyAdminRole(user: User | null): AdminVerificationResult {
   if (!user) {
@@ -29,9 +28,6 @@ export function verifyAdminRole(user: User | null): AdminVerificationResult {
   const appRole = (user.app_metadata?.role || user.app_metadata?.user_role || "") as string;
   const isAppAdmin = user.app_metadata?.is_admin === true || appRole.toLowerCase() === "admin";
 
-  const userMetaRole = (user.user_metadata?.role || "") as string;
-  const isUserMetaAdmin = userMetaRole.toLowerCase() === "admin";
-
   // Check optional server-side email whitelist from environment
   const adminEmailsEnv = process.env.ADMIN_EMAILS || "";
   const adminEmails = adminEmailsEnv
@@ -40,11 +36,9 @@ export function verifyAdminRole(user: User | null): AdminVerificationResult {
     .filter(Boolean);
   const isEmailWhitelisted = user.email ? adminEmails.includes(user.email.toLowerCase()) : false;
 
-  const isAdmin = isAppAdmin || isUserMetaAdmin || isEmailWhitelisted;
+  const isAdmin = isAppAdmin || isEmailWhitelisted;
   const detectedRole = isAppAdmin
     ? "admin (app_metadata)"
-    : isUserMetaAdmin
-    ? "admin (user_metadata)"
     : isEmailWhitelisted
     ? "admin (email_whitelist)"
     : "authenticated_user";

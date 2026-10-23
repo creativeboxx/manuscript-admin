@@ -1,67 +1,127 @@
-import Link from "next/link";
-import styles from "../section.module.css";
-import { BookCopy, Plus, Search, ShieldAlert, Sparkles } from "lucide-react";
+import { Metadata } from "next";
+import { requireAdmin } from "@/lib/auth/admin";
+import { createClient } from "@/lib/supabase/server";
+import { BooksManager } from "@/components/books/BooksManager";
+import type { BookWithGenre, BookStatusCounts } from "@/lib/types/book";
+import type { Genre } from "@/lib/types/genre";
 
-export default function BooksPage() {
+export const metadata: Metadata = {
+  title: "Books Catalogue · Manuscript Admin",
+  description: "Manage your catalogue and control which books readers can discover.",
+};
+
+export const dynamic = "force-dynamic";
+
+export default async function BooksPage() {
+  // Ensure the user is an authorized administrator
+  await requireAdmin();
+
+  let initialBooks: BookWithGenre[] = [];
+  let initialTotalCount = 0;
+  const initialCounts: BookStatusCounts = {
+    total: 0,
+    published: 0,
+    draft: 0,
+    unpublished: 0,
+  };
+  let initialGenres: Genre[] = [];
+  let initialError: string | null = null;
+
+  try {
+    const supabase = await createClient();
+
+    // 1. Fetch all genres for filter dropdown
+    const { data: genresData, error: genresError } = await supabase
+      .from("genres")
+      .select("id, name, slug, created_at")
+      .order("name", { ascending: true });
+
+    if (!genresError && genresData) {
+      initialGenres = genresData.map((g) => ({
+        id: g.id,
+        name: g.name,
+        slug: g.slug,
+        created_at: g.created_at,
+      }));
+    }
+
+    // 2. Fetch counts for total and each publication status
+    const { data: statusRows, error: statusError } = await supabase
+      .from("books")
+      .select("publication_status");
+
+    if (!statusError && statusRows) {
+      initialCounts.total = statusRows.length;
+      for (const row of statusRows) {
+        if (row.publication_status === "published") initialCounts.published++;
+        else if (row.publication_status === "draft") initialCounts.draft++;
+        else if (row.publication_status === "unpublished") initialCounts.unpublished++;
+      }
+    }
+
+    // 3. Fetch initial first page of books (10 items, sorted by updated_at descending)
+    const { data: booksData, count, error: booksError } = await supabase
+      .from("books")
+      .select(
+        "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, genre:genres(id, name, slug)",
+        { count: "exact" }
+      )
+      .order("updated_at", { ascending: false })
+      .range(0, 9);
+
+    if (booksError) {
+      console.error("[BooksPage] Failed to fetch books:", booksError.message);
+      initialError = "Could not load books from the database. Please try again.";
+    } else if (booksData) {
+      type RawBookJoin = {
+        id: string;
+        title: string;
+        author_name: string;
+        short_description: string | null;
+        cover_path: string | null;
+        epub_path: string | null;
+        language: string | null;
+        genre_id: string | null;
+        publication_status: "draft" | "published" | "unpublished";
+        created_at: string;
+        updated_at: string;
+        published_at: string | null;
+        genre:
+          | { id: string; name: string; slug: string }
+          | { id: string; name: string; slug: string }[]
+          | null;
+      };
+
+      initialBooks = (booksData as unknown as RawBookJoin[]).map((item) => ({
+        id: item.id,
+        title: item.title,
+        author_name: item.author_name,
+        short_description: item.short_description,
+        cover_path: item.cover_path,
+        epub_path: item.epub_path,
+        language: item.language,
+        genre_id: item.genre_id,
+        publication_status: item.publication_status,
+        created_at: item.created_at,
+        updated_at: item.updated_at,
+        published_at: item.published_at,
+        genre: Array.isArray(item.genre) ? item.genre[0] ?? null : item.genre ?? null,
+      }));
+      initialTotalCount = count ?? 0;
+    }
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Database connection failed";
+    console.error("[BooksPage] Unexpected error during data fetch:", message);
+    initialError = "Failed to communicate with Supabase. Please verify connection.";
+  }
+
   return (
-    <div className={styles.container}>
-      <div className={styles.headerRow}>
-        <div className={styles.titleArea}>
-          <h1 className={styles.title}>Books Catalog</h1>
-          <p className={styles.subtitle}>
-            Manage and monitor ebooks in the Manuscript publishing catalog.
-          </p>
-        </div>
-        <Link href="/dashboard/books/new" className={styles.primaryBtn}>
-          <Plus size={16} />
-          <span>Add Book Shell</span>
-        </Link>
-      </div>
-
-      <div className={styles.disclaimerBanner}>
-        <ShieldAlert size={18} style={{ flexShrink: 0 }} />
-        <span>
-          <strong>Milestone 1 Scope:</strong> Catalog manipulation, publishing, editing, and deletion operations are restricted until backend read verification is completed.
-        </span>
-      </div>
-
-      <div className={styles.toolbar}>
-        <div className={styles.searchWrapper}>
-          <Search size={16} className={styles.searchIcon} />
-          <input
-            type="text"
-            placeholder="Search by title, author, or ISBN..."
-            className={styles.searchInput}
-            readOnly
-          />
-        </div>
-
-        <div className={styles.filterGroup}>
-          <span className={`${styles.filterChip} ${styles.filterChipActive}`}>All Catalog</span>
-          <span className={styles.filterChip}>Published</span>
-          <span className={styles.filterChip}>Drafts</span>
-          <span className={styles.filterChip}>Archived</span>
-        </div>
-      </div>
-
-      <div className={styles.contentCard}>
-        <div className={styles.emptyState}>
-          <div className={styles.emptyIcon}>
-            <BookCopy size={28} />
-          </div>
-          <h2 className={styles.emptyTitle}>Books Schema Connected</h2>
-          <p className={styles.emptySubtitle}>
-            The <code>books</code> table and private storage buckets are mapped from your Supabase instance.
-            In Milestone 2, live queries and catalog indexing will populate this view.
-          </p>
-          <div style={{ marginTop: 8 }}>
-            <span className="badge-mint">
-              <Sparkles size={12} />
-              Ready for Milestone 2 Catalog Hook
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
+    <BooksManager
+      initialBooks={initialBooks}
+      initialCounts={initialCounts}
+      initialTotalCount={initialTotalCount}
+      initialGenres={initialGenres}
+      initialError={initialError}
+    />
   );
 }

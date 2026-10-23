@@ -1,52 +1,60 @@
-import styles from "../section.module.css";
-import { Tags, Search, FolderTree } from "lucide-react";
+import { Metadata } from "next";
+import { requireAdmin } from "@/lib/auth/admin";
+import { createClient } from "@/lib/supabase/server";
+import { GenresManager } from "@/components/genres/GenresManager";
+import type { Genre } from "@/lib/types/genre";
 
-export default function GenresPage() {
+export const metadata: Metadata = {
+  title: "Genres Management · Manuscript Admin",
+  description: "Organize your catalogue taxonomy and categories so readers can discover their next book.",
+};
+
+export const dynamic = "force-dynamic";
+
+export default async function GenresPage() {
+  // Ensure the user is an authorized administrator
+  await requireAdmin();
+
+  let initialGenres: Genre[] = [];
+  let initialError: string | null = null;
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("genres")
+      .select("id, name, slug, created_at, books(count)")
+      .order("name", { ascending: true });
+
+    if (error) {
+      console.error("[GenresPage] Failed to fetch genres:", error.message);
+      initialError = "Could not load genres from the database. Please try again.";
+    } else {
+      type RawRow = {
+        id: string;
+        name: string;
+        slug: string;
+        created_at: string;
+        books?: { count: number }[] | null;
+      };
+
+      initialGenres = ((data as unknown as RawRow[]) || []).map((item) => ({
+        id: item.id,
+        name: item.name,
+        slug: item.slug,
+        created_at: item.created_at,
+        book_count: item.books?.[0]?.count ?? 0,
+      }));
+    }
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Database connection failed";
+    console.error("[GenresPage] Unexpected error during data fetch:", message);
+    initialError = "Failed to communicate with Supabase. Please verify connection.";
+  }
+
   return (
-    <div className={styles.container}>
-      <div className={styles.headerRow}>
-        <div className={styles.titleArea}>
-          <h1 className={styles.title}>Genres & Taxonomy</h1>
-          <p className={styles.subtitle}>
-            Organize discovery categories and tags for the Manuscript reader application.
-          </p>
-        </div>
-      </div>
-
-      <div className={styles.toolbar}>
-        <div className={styles.searchWrapper}>
-          <Search size={16} className={styles.searchIcon} />
-          <input
-            type="text"
-            placeholder="Search genre names or slugs..."
-            className={styles.searchInput}
-            readOnly
-          />
-        </div>
-
-        <div className={styles.filterGroup}>
-          <span className={`${styles.filterChip} ${styles.filterChipActive}`}>Active Taxonomy</span>
-          <span className={styles.filterChip}>Archived Tags</span>
-        </div>
-      </div>
-
-      <div className={styles.contentCard}>
-        <div className={styles.emptyState}>
-          <div className={styles.emptyIcon}>
-            <Tags size={28} />
-          </div>
-          <h2 className={styles.emptyTitle}>Genres Taxonomy Ready</h2>
-          <p className={styles.emptySubtitle}>
-            Connected to the <code>genres</code> table in Supabase. Category mapping and sorting controls will be wired in the data binding milestone.
-          </p>
-          <div style={{ marginTop: 8 }}>
-            <span className="badge-mint">
-              <FolderTree size={12} />
-              Taxonomy Shell Prepared
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
+    <GenresManager
+      initialGenres={initialGenres}
+      initialError={initialError}
+    />
   );
 }
