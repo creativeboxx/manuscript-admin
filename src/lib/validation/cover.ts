@@ -99,8 +99,7 @@ export function validateCoverImage(
   }
 
   // Check if someone uploaded an SVG (rejected for security due to XSS vectors)
-  const decoder = new TextDecoder("utf-8");
-  const headerSlice = decoder.decode(buffer.subarray(0, 100)).toLowerCase();
+  const headerSlice = buffer.slice(0, 100).toString("utf-8").toLowerCase();
   if (headerSlice.includes("<svg") || headerSlice.includes("<?xml")) {
     return {
       valid: false,

@@ -65,17 +65,6 @@ export interface BookFieldErrors {
   cover?: string;
 }
 
-export interface CreateBookInput {
-  id?: string;
-  title: string;
-  author_name: string;
-  short_description?: string | null;
-  genre_id?: string | null;
-  language?: string;
-  epub_path?: string;
-  cover_path?: string | null;
-}
-
 export interface BookActionResponse {
   success: boolean;
   data?: BookWithGenre;
