@@ -11,9 +11,13 @@ export interface AdminVerificationResult {
 
 /**
  * Checks if an authenticated user has administrative privileges using trusted server-side validation.
- * Authorization criteria (in order of priority):
- * 1. Supabase trusted `app_metadata.role === 'admin'` or `app_metadata.is_admin === true` (cannot be spoofed from client)
- * 2. Server-side ADMIN_EMAILS whitelist in .env.local (comma-separated list of admin emails)
+ * Authorization criteria:
+ * - Supabase trusted server-controlled claims in `user.app_metadata`:
+ *   1. `app_metadata.role === 'admin'` (case-insensitive)
+ *   2. `app_metadata.is_admin === true`
+ *   3. `app_metadata.user_role === 'admin'` (case-insensitive)
+ *
+ * Client-controlled `user_metadata` is strictly never trusted.
  */
 export function verifyAdminRole(user: User | null): AdminVerificationResult {
   if (!user) {
@@ -26,30 +30,18 @@ export function verifyAdminRole(user: User | null): AdminVerificationResult {
   }
 
   const appRole = (user.app_metadata?.role || user.app_metadata?.user_role || "") as string;
-  const isAppAdmin = user.app_metadata?.is_admin === true || appRole.toLowerCase() === "admin";
+  const isAppAdmin =
+    user.app_metadata?.is_admin === true || appRole.toLowerCase() === "admin";
 
-  // Check optional server-side email whitelist from environment
-  const adminEmailsEnv = process.env.ADMIN_EMAILS || "";
-  const adminEmails = adminEmailsEnv
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  const isEmailWhitelisted = user.email ? adminEmails.includes(user.email.toLowerCase()) : false;
-
-  const isAdmin = isAppAdmin || isEmailWhitelisted;
-  const detectedRole = isAppAdmin
-    ? "admin (app_metadata)"
-    : isEmailWhitelisted
-    ? "admin (email_whitelist)"
-    : "authenticated_user";
+  const detectedRole = isAppAdmin ? "admin (app_metadata)" : "authenticated_user";
 
   return {
-    isAdmin,
+    isAdmin: isAppAdmin,
     user,
     role: detectedRole,
-    reason: isAdmin
+    reason: isAppAdmin
       ? undefined
-      : `User ${user.email} is authenticated, but lacks administrator privileges. Set app_metadata.role = 'admin' in Supabase Auth or add their email to ADMIN_EMAILS in .env.local.`,
+      : `User ${user.email} is authenticated, but lacks administrator privileges. Set raw_app_meta_data.role = 'admin' in Supabase Auth.`,
   };
 }
 

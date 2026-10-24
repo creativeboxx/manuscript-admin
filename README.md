@@ -15,7 +15,7 @@ A secure, independent administrative web application for the Manuscript ebook pl
 2. **Server-Side Route Protection (`proxy.ts` & `src/lib/auth/admin.ts`)**:
    - Server-level route interception that redirects unauthenticated requests from `/dashboard/*` to `/login`.
    - Trusted server-side authorization: inspects user session via `supabase.auth.getUser()`.
-   - Validates the `admin` role in `user.app_metadata` or server whitelist before granting access.
+   - Validates trusted administrative claims in `user.app_metadata` (e.g. `role === 'admin'` or `is_admin === true`) before granting access.
    - Dedicated server-side `UnauthorizedView` if an authenticated non-admin attempts access.
 
 3. **Responsive Dashboard Shell & Navigation**:
@@ -53,9 +53,6 @@ Create `.env.local` in the project root:
 NEXT_PUBLIC_SUPABASE_URL=https://cofybuofqgyasyyqitwc.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_cHcRorJow55UxfYeJUtn8w_tEPwTb9P
 NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_cHcRorJow55UxfYeJUtn8w_tEPwTb9P
-
-# (Optional) Server-side email whitelist for administrative access:
-ADMIN_EMAILS=admin@manuscript.internal,your-admin-email@example.com
 ```
 
 ### 2. Install Dependencies
@@ -87,19 +84,21 @@ npm run lint
 
 ## ✦ Provisioning Administrator Accounts in Supabase
 
-Because public registration is disabled, administrator accounts must be created in your Supabase project:
+Because public registration is disabled and Row Level Security (RLS) on database tables and Storage buckets requires trusted claims in the authenticated user's JWT, administrator accounts must be provisioned through Supabase Auth `raw_app_meta_data`:
 
-### Option A: Assign `admin` Role via SQL Editor (Recommended)
+### Method A: Assign `admin` Role via SQL Editor (Recommended)
 ```sql
 UPDATE auth.users
 SET raw_app_meta_data = raw_app_meta_data || '{"role":"admin"}'::jsonb
 WHERE email = 'your-email@example.com';
 ```
 
-### Option B: Whitelist via `.env.local`
-Add your email address to `ADMIN_EMAILS` in `.env.local`:
-```env
-ADMIN_EMAILS=your-email@example.com
+### Method B: Via Supabase Dashboard UI
+Under **Authentication → Users**, select the user account and edit **App Metadata** (not User Metadata):
+```json
+{
+  "role": "admin"
+}
 ```
 
 ---

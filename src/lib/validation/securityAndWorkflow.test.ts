@@ -39,7 +39,7 @@ async function runSecurityAndWorkflowTests() {
     "Standard authenticated reader lacks administrative privileges"
   );
 
-  // 3. Authorization: Admin via app_metadata accepted
+  // 3. Authorization: Admin via app_metadata.role='admin' accepted
   const appAdminUser: User = {
     id: "admin-456",
     app_metadata: { role: "admin" },
@@ -50,11 +50,11 @@ async function runSecurityAndWorkflowTests() {
   };
   const appAdminResult = verifyAdminRole(appAdminUser);
   assert(
-    appAdminResult.isAdmin === true,
+    appAdminResult.isAdmin === true && appAdminResult.role === "admin (app_metadata)",
     "User with app_metadata.role='admin' is verified as administrator"
   );
 
-  // 3b. Authorization: Client-controlled user_metadata.role='admin' spoofing strictly REJECTED
+  // 3b. Authorization: Client-controlled user_metadata role/is_admin spoofing strictly REJECTED
   const spoofedUser: User = {
     id: "hacker-789",
     app_metadata: {},
@@ -66,7 +66,21 @@ async function runSecurityAndWorkflowTests() {
   const spoofedResult = verifyAdminRole(spoofedUser);
   assert(
     spoofedResult.isAdmin === false,
-    "Client-controlled user_metadata role spoofing is strictly rejected"
+    "Client-controlled user_metadata.role='admin' spoofing is strictly rejected"
+  );
+
+  const spoofedBoolUser: User = {
+    id: "hacker-790",
+    app_metadata: {},
+    user_metadata: { is_admin: true },
+    aud: "authenticated",
+    created_at: new Date().toISOString(),
+    email: "malicious2@example.com",
+  };
+  const spoofedBoolResult = verifyAdminRole(spoofedBoolUser);
+  assert(
+    spoofedBoolResult.isAdmin === false,
+    "Client-controlled user_metadata.is_admin=true spoofing is strictly rejected"
   );
 
   // 3c. Authorization: Admin via app_metadata.is_admin=true accepted
@@ -80,9 +94,63 @@ async function runSecurityAndWorkflowTests() {
   };
   const boolAdminResult = verifyAdminRole(boolAdminUser);
   assert(
-    boolAdminResult.isAdmin === true,
+    boolAdminResult.isAdmin === true && boolAdminResult.role === "admin (app_metadata)",
     "User with app_metadata.is_admin=true is verified as administrator"
   );
+
+  // 3d. Authorization: Case-insensitive admin role handling (role='ADMIN') accepted
+  const upperAdminUser: User = {
+    id: "admin-uppercase",
+    app_metadata: { role: "ADMIN" },
+    user_metadata: {},
+    aud: "authenticated",
+    created_at: new Date().toISOString(),
+    email: "admin_upper@manuscript.internal",
+  };
+  const upperAdminResult = verifyAdminRole(upperAdminUser);
+  assert(
+    upperAdminResult.isAdmin === true && upperAdminResult.role === "admin (app_metadata)",
+    "User with uppercase app_metadata.role='ADMIN' is verified as administrator (case-insensitive)"
+  );
+
+  // 3e. Authorization: Admin via app_metadata.user_role='admin' accepted
+  const userRoleAdminUser: User = {
+    id: "admin-userrole",
+    app_metadata: { user_role: "admin" },
+    user_metadata: {},
+    aud: "authenticated",
+    created_at: new Date().toISOString(),
+    email: "admin_userrole@manuscript.internal",
+  };
+  const userRoleAdminResult = verifyAdminRole(userRoleAdminUser);
+  assert(
+    userRoleAdminResult.isAdmin === true && userRoleAdminResult.role === "admin (app_metadata)",
+    "User with app_metadata.user_role='admin' is verified as administrator"
+  );
+
+  // 3f. Authorization: Former ADMIN_EMAILS whitelist match without app_metadata claim is DENIED
+  const originalAdminEmails = process.env.ADMIN_EMAILS;
+  process.env.ADMIN_EMAILS = "whitelisted@manuscript.internal,other@example.com";
+  const formerWhitelistedUser: User = {
+    id: "user-whitelist-only",
+    app_metadata: {},
+    user_metadata: {},
+    aud: "authenticated",
+    created_at: new Date().toISOString(),
+    email: "whitelisted@manuscript.internal",
+  };
+  const formerWhitelistedResult = verifyAdminRole(formerWhitelistedUser);
+  assert(
+    formerWhitelistedResult.isAdmin === false &&
+      formerWhitelistedResult.role === "authenticated_user" &&
+      formerWhitelistedResult.reason?.includes("raw_app_meta_data.role = 'admin'") === true,
+    "Email matching former ADMIN_EMAILS whitelist without trusted app_metadata is strictly denied"
+  );
+  if (originalAdminEmails !== undefined) {
+    process.env.ADMIN_EMAILS = originalAdminEmails;
+  } else {
+    delete process.env.ADMIN_EMAILS;
+  }
 
   // 4. Storage Filename Sanitization: Prevents path traversal
   const dangerousName = "../../../etc/passwd";
