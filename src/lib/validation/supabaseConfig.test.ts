@@ -25,7 +25,7 @@ function runSupabaseConfigTests() {
   }
 
   // --------------------------------------------------------------------------
-  // 1. Production Deployment Behavior
+  // 1. Production Deployment Behavior (Production Integrity)
   // --------------------------------------------------------------------------
   test("Production: Returns configured production URL and publishable key", () => {
     const config = resolveSupabaseConfig({
@@ -55,7 +55,7 @@ function runSupabaseConfigTests() {
     assert.strictEqual(config.anonKey, PRODUCTION_SUPABASE_ANON_KEY_FALLBACK);
   });
 
-  test("Production: Strictly ignores preview-specific variables when present", () => {
+  test("Production: Strictly ignores preview-specific variables when present (VERCEL_ENV='production')", () => {
     const config = resolveSupabaseConfig({
       VERCEL_ENV: "production",
       NEXT_PUBLIC_SUPABASE_URL: "https://prod.supabase.co",
@@ -65,6 +65,18 @@ function runSupabaseConfigTests() {
     });
     assert.strictEqual(config.url, "https://prod.supabase.co");
     assert.strictEqual(config.anonKey, "sb_prod_key");
+  });
+
+  test("Production: Strictly ignores preview variables when NEXT_PUBLIC_VERCEL_ENV='production'", () => {
+    const config = resolveSupabaseConfig({
+      NEXT_PUBLIC_VERCEL_ENV: "production",
+      NEXT_PUBLIC_SUPABASE_URL: "https://prod-client.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_prod_client_key",
+      NEXT_PUBLIC_SUPABASE_URL_PREVIEW: "https://staging.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY_PREVIEW: "sb_staging_key",
+    });
+    assert.strictEqual(config.url, "https://prod-client.supabase.co");
+    assert.strictEqual(config.anonKey, "sb_prod_client_key");
   });
 
   // --------------------------------------------------------------------------
@@ -97,15 +109,26 @@ function runSupabaseConfigTests() {
     assert.strictEqual(config.anonKey, "sb_dev_key");
   });
 
+  test("Local Dev: Strictly ignores preview variables when NEXT_PUBLIC_VERCEL_ENV is 'development'", () => {
+    const config = resolveSupabaseConfig({
+      NEXT_PUBLIC_VERCEL_ENV: "development",
+      NEXT_PUBLIC_SUPABASE_URL: "https://dev-client.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_dev_client_key",
+      NEXT_PUBLIC_SUPABASE_URL_PREVIEW: "https://staging.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY_PREVIEW: "sb_staging_key",
+    });
+    assert.strictEqual(config.url, "https://dev-client.supabase.co");
+    assert.strictEqual(config.anonKey, "sb_dev_client_key");
+  });
+
   // --------------------------------------------------------------------------
   // 3. Vercel Preview Deployment Behavior (VERCEL_ENV === 'preview')
   // --------------------------------------------------------------------------
-  test("Preview: Successfully uses preview-specific staging URL and key when both are provided", () => {
+  test("Preview (Server): Successfully uses preview-specific staging URL and key when both are provided", () => {
     const config = resolveSupabaseConfig({
       VERCEL_ENV: "preview",
       NEXT_PUBLIC_SUPABASE_URL_PREVIEW: "https://staging-project.supabase.co",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY_PREVIEW: "sb_staging_publishable_key",
-      // Even if production variables are also defined:
       NEXT_PUBLIC_SUPABASE_URL: "https://prod.supabase.co",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_prod_key",
     });
@@ -113,22 +136,25 @@ function runSupabaseConfigTests() {
     assert.strictEqual(config.anonKey, "sb_staging_publishable_key");
   });
 
-  test("Preview: Respects NEXT_PUBLIC_VERCEL_ENV === 'preview' for client bundles", () => {
+  test("Preview (Browser): Respects NEXT_PUBLIC_VERCEL_ENV === 'preview' in client bundles", () => {
     const config = resolveSupabaseConfig({
       NEXT_PUBLIC_VERCEL_ENV: "preview",
       NEXT_PUBLIC_SUPABASE_URL_PREVIEW: "https://staging-client.supabase.co",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY_PREVIEW: "sb_staging_client_key",
+      NEXT_PUBLIC_SUPABASE_URL: "https://prod.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_prod_key",
     });
     assert.strictEqual(config.url, "https://staging-client.supabase.co");
     assert.strictEqual(config.anonKey, "sb_staging_client_key");
   });
 
-  test("Preview: Fails clearly with error when NEXT_PUBLIC_SUPABASE_URL_PREVIEW is missing", () => {
+  test("Preview: Fails clearly with error when NEXT_PUBLIC_SUPABASE_URL_PREVIEW is missing (no silent fallback)", () => {
     assert.throws(
       () => {
         resolveSupabaseConfig({
           VERCEL_ENV: "preview",
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY_PREVIEW: "sb_staging_key",
+          NEXT_PUBLIC_SUPABASE_URL: "https://prod.supabase.co",
         });
       },
       (err: Error) => {
@@ -140,12 +166,13 @@ function runSupabaseConfigTests() {
     );
   });
 
-  test("Preview: Fails clearly with error when NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY_PREVIEW is missing", () => {
+  test("Preview: Fails clearly with error when NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY_PREVIEW is missing (no silent fallback)", () => {
     assert.throws(
       () => {
         resolveSupabaseConfig({
           VERCEL_ENV: "preview",
           NEXT_PUBLIC_SUPABASE_URL_PREVIEW: "https://staging.supabase.co",
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_prod_key",
         });
       },
       (err: Error) => {
@@ -161,7 +188,6 @@ function runSupabaseConfigTests() {
       () => {
         resolveSupabaseConfig({
           VERCEL_ENV: "preview",
-          // Note: Even if standard production variables are provided, preview must fail rather than silent connect
           NEXT_PUBLIC_SUPABASE_URL: "https://prod.supabase.co",
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_prod_key",
         });
@@ -192,7 +218,47 @@ function runSupabaseConfigTests() {
   });
 
   // --------------------------------------------------------------------------
-  // 4. Exported Constants Validation
+  // 4. Parity Between Browser and Server Deployments
+  // --------------------------------------------------------------------------
+  test("Parity: Server and Browser resolve identical Staging config in Preview", () => {
+    const serverConfig = resolveSupabaseConfig({
+      VERCEL_ENV: "preview",
+      NEXT_PUBLIC_SUPABASE_URL_PREVIEW: "https://staging.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY_PREVIEW: "sb_staging_key",
+    });
+    const browserConfig = resolveSupabaseConfig({
+      NEXT_PUBLIC_VERCEL_ENV: "preview",
+      NEXT_PUBLIC_SUPABASE_URL_PREVIEW: "https://staging.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY_PREVIEW: "sb_staging_key",
+    });
+    assert.strictEqual(serverConfig.url, browserConfig.url);
+    assert.strictEqual(serverConfig.anonKey, browserConfig.anonKey);
+    assert.strictEqual(serverConfig.url, "https://staging.supabase.co");
+  });
+
+  test("Parity: Server and Browser resolve identical Production config in Production", () => {
+    const serverConfig = resolveSupabaseConfig({
+      VERCEL_ENV: "production",
+      NEXT_PUBLIC_SUPABASE_URL: "https://prod.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_prod_key",
+      // Even if preview variables exist in environment:
+      NEXT_PUBLIC_SUPABASE_URL_PREVIEW: "https://staging.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY_PREVIEW: "sb_staging_key",
+    });
+    const browserConfig = resolveSupabaseConfig({
+      NEXT_PUBLIC_VERCEL_ENV: "production",
+      NEXT_PUBLIC_SUPABASE_URL: "https://prod.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_prod_key",
+      NEXT_PUBLIC_SUPABASE_URL_PREVIEW: "https://staging.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY_PREVIEW: "sb_staging_key",
+    });
+    assert.strictEqual(serverConfig.url, browserConfig.url);
+    assert.strictEqual(serverConfig.anonKey, browserConfig.anonKey);
+    assert.strictEqual(serverConfig.url, "https://prod.supabase.co");
+  });
+
+  // --------------------------------------------------------------------------
+  // 5. Exported Constants Validation
   // --------------------------------------------------------------------------
   test("Exported SUPABASE_URL is a valid URL string", () => {
     assert(typeof SUPABASE_URL === "string" && SUPABASE_URL.startsWith("https://"));
