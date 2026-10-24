@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useTransition, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -19,6 +19,10 @@ import {
 } from "lucide-react";
 import styles from "@/app/dashboard/books/new/newBook.module.css";
 import { createBookAction } from "@/app/dashboard/books/actions";
+import { createClient } from "@/lib/supabase/client";
+import { validateEpub } from "@/lib/validation/epub";
+import { validateCoverImage } from "@/lib/validation/cover";
+import { buildBookStoragePath, STORAGE_BUCKETS } from "@/lib/utils/storage";
 import type { Genre } from "@/lib/types/genre";
 import type { BookWithGenre, BookFieldErrors } from "@/lib/types/book";
 
@@ -61,11 +65,12 @@ export function AddBookForm({ genres }: AddBookFormProps) {
   const [fieldErrors, setFieldErrors] = useState<BookFieldErrors>({});
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [createdBook, setCreatedBook] = useState<BookWithGenre | null>(null);
-  const [, startTransition] = useTransition();
 
   const epubInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const isSubmittingRef = useRef(false);
 
   // Clean up object URLs
   useEffect(() => {
@@ -158,9 +163,10 @@ export function AddBookForm({ genres }: AddBookFormProps) {
     setCreatedBook(null);
   };
 
-  // Form submission
+  // Form submission with direct Supabase Storage uploads
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
     setGlobalError(null);
 
     // Client-side quick check
@@ -174,52 +180,174 @@ export function AddBookForm({ genres }: AddBookFormProps) {
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
+    setUploadStatus("Validating manuscript...");
 
-    const formData = new FormData();
-    formData.append("title", title.trim());
-    formData.append("author_name", authorName.trim());
-    formData.append("short_description", shortDescription.trim());
-    formData.append("genre_id", genreId);
-    const finalLanguage =
-      languageOption === "other"
-        ? (customLanguage.trim() || "en").toLowerCase()
-        : languageOption.toLowerCase();
-    formData.append("language", finalLanguage);
+    let uploadedEpubPath: string | null = null;
+    let uploadedCoverPath: string | null = null;
+    const supabase = createClient();
 
-    formData.append("epub", epubFile!);
-    if (coverFile) {
-      formData.append("cover", coverFile);
-    }
+    try {
+      // 1. Binary validation for EPUB
+      const epubArrayBuffer = await epubFile!.arrayBuffer();
+      const epubBytes = new Uint8Array(epubArrayBuffer);
+      const epubValidation = await validateEpub(epubBytes, epubFile!.name);
 
-    startTransition(async () => {
-      try {
-        const result = await createBookAction(formData);
+      if (!epubValidation.valid) {
+        setFieldErrors({ epub: epubValidation.error || "Invalid EPUB file." });
+        setIsSubmitting(false);
+        setUploadStatus(null);
+        return;
+      }
 
-        if (!result.success) {
-          if (result.fieldErrors) {
-            setFieldErrors(result.fieldErrors);
-          }
-          if (result.error) {
-            setGlobalError(result.error);
-          }
+      // 2. Binary validation for Cover (if provided)
+      let coverMimeType = "image/jpeg";
+      if (coverFile) {
+        setUploadStatus("Validating cover image...");
+        const coverArrayBuffer = await coverFile.arrayBuffer();
+        const coverBytes = new Uint8Array(coverArrayBuffer);
+        const coverValidation = validateCoverImage(coverBytes, coverFile.name);
+
+        if (!coverValidation.valid) {
+          setFieldErrors({ cover: coverValidation.error || "Invalid cover image file." });
           setIsSubmitting(false);
+          setUploadStatus(null);
           return;
         }
-
-        if (result.data) {
-          setCreatedBook(result.data);
+        if (coverValidation.mimeType) {
+          coverMimeType = coverValidation.mimeType;
         }
-      } catch (err: unknown) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : "An unexpected error occurred while communicating with the server.";
-        setGlobalError(msg);
-      } finally {
-        setIsSubmitting(false);
       }
-    });
+
+      // 3. Generate book UUID & storage paths
+      const bookId = crypto.randomUUID();
+      const epubStoragePath = buildBookStoragePath(bookId, "epub", epubFile!.name);
+      const coverStoragePath = coverFile
+        ? buildBookStoragePath(bookId, "cover", coverFile.name)
+        : null;
+
+      // 4. Direct upload EPUB to published-epubs
+      setUploadStatus("Uploading EPUB manuscript...");
+      const { error: epubUploadError } = await supabase.storage
+        .from(STORAGE_BUCKETS.PUBLISHED_EPUBS)
+        .upload(epubStoragePath, epubFile!, {
+          contentType: "application/epub+zip",
+          upsert: false,
+        });
+
+      if (epubUploadError) {
+        console.error("[AddBookForm] EPUB direct upload failed:", epubUploadError.message);
+        setGlobalError(
+          `EPUB Storage Upload Failed: ${epubUploadError.message}. Verify Supabase Storage RLS policies for bucket "${STORAGE_BUCKETS.PUBLISHED_EPUBS}".`
+        );
+        setIsSubmitting(false);
+        setUploadStatus(null);
+        return;
+      }
+      uploadedEpubPath = epubStoragePath;
+
+      // 5. Direct upload Cover to book-covers (if provided)
+      if (coverFile && coverStoragePath) {
+        setUploadStatus("Uploading cover image...");
+        const { error: coverUploadError } = await supabase.storage
+          .from(STORAGE_BUCKETS.BOOK_COVERS)
+          .upload(coverStoragePath, coverFile, {
+            contentType: coverMimeType,
+            upsert: false,
+          });
+
+        if (coverUploadError) {
+          console.error("[AddBookForm] Cover direct upload failed:", coverUploadError.message);
+          // Rollback newly uploaded EPUB
+          await supabase.storage
+            .from(STORAGE_BUCKETS.PUBLISHED_EPUBS)
+            .remove([uploadedEpubPath]);
+          uploadedEpubPath = null;
+
+          setGlobalError(
+            `Cover Image Upload Failed: ${coverUploadError.message}. Verify Supabase Storage RLS policies for bucket "${STORAGE_BUCKETS.BOOK_COVERS}".`
+          );
+          setIsSubmitting(false);
+          setUploadStatus(null);
+          return;
+        }
+        uploadedCoverPath = coverStoragePath;
+      }
+
+      // 6. Invoke server action with ONLY metadata and uploaded storage paths
+      setUploadStatus("Saving book record...");
+      const finalLanguage =
+        languageOption === "other"
+          ? (customLanguage.trim() || "en").toLowerCase()
+          : languageOption.toLowerCase();
+
+      const result = await createBookAction({
+        id: bookId,
+        title: title.trim(),
+        author_name: authorName.trim(),
+        short_description: shortDescription.trim() || null,
+        genre_id: genreId || null,
+        language: finalLanguage,
+        epub_path: epubStoragePath,
+        cover_path: coverStoragePath,
+      });
+
+      if (!result.success) {
+        // Rollback uploaded assets if server reported an error
+        if (uploadedEpubPath) {
+          await supabase.storage
+            .from(STORAGE_BUCKETS.PUBLISHED_EPUBS)
+            .remove([uploadedEpubPath]);
+        }
+        if (uploadedCoverPath) {
+          await supabase.storage
+            .from(STORAGE_BUCKETS.BOOK_COVERS)
+            .remove([uploadedCoverPath]);
+        }
+
+        if (result.fieldErrors) {
+          setFieldErrors(result.fieldErrors);
+        }
+        if (result.error) {
+          setGlobalError(result.error);
+        }
+        setIsSubmitting(false);
+        setUploadStatus(null);
+        return;
+      }
+
+      if (result.data) {
+        setCreatedBook(result.data);
+      }
+    } catch (err: unknown) {
+      console.error("[AddBookForm] Submission exception:", err);
+      // Emergency rollback if network dropped
+      if (uploadedEpubPath) {
+        try {
+          await supabase.storage
+            .from(STORAGE_BUCKETS.PUBLISHED_EPUBS)
+            .remove([uploadedEpubPath]);
+        } catch {}
+      }
+      if (uploadedCoverPath) {
+        try {
+          await supabase.storage
+            .from(STORAGE_BUCKETS.BOOK_COVERS)
+            .remove([uploadedCoverPath]);
+        } catch {}
+      }
+
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "An unexpected error occurred while communicating with the server.";
+      setGlobalError(msg);
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
+      setUploadStatus(null);
+    }
   };
 
   // Selected genre object for live preview
@@ -662,7 +790,7 @@ export function AddBookForm({ genres }: AddBookFormProps) {
                     size={16}
                     style={{ animation: "spin 0.8s linear infinite" }}
                   />
-                  <span>Ingesting & Uploading to Private Storage...</span>
+                  <span>{uploadStatus || "Ingesting & Uploading to Private Storage..."}</span>
                 </>
               ) : (
                 <>

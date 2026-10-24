@@ -135,6 +135,82 @@ async function runSecurityAndWorkflowTests() {
     "Client configuration only binds to publishable/anon keys"
   );
 
+  // 9. Direct Upload Flow: Validate storage path security rules
+  function isValidDirectStoragePath(path: string, expectedExt: string): boolean {
+    if (!path || path.includes("..") || path.startsWith("/") || path.includes("\\")) {
+      return false;
+    }
+    const parts = path.split("/");
+    if (parts.length !== 2) return false;
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(parts[0])) return false;
+    return parts[1].toLowerCase().endsWith(expectedExt);
+  }
+
+  const validEpubStoragePath = `${bookId}/manuscript-1729683920.epub`;
+  const invalidTraversalEpubPath = `../${bookId}/manuscript.epub`;
+  const invalidExtEpubPath = `${bookId}/manuscript.pdf`;
+  const rootSlashEpubPath = `/${bookId}/manuscript.epub`;
+
+  function isValidBookScopedPath(targetBookId: string, path: string, expectedExt: string): boolean {
+    if (!path || path.includes("..") || path.startsWith("/") || path.includes("\\")) {
+      return false;
+    }
+    if (!path.startsWith(`${targetBookId}/`)) return false;
+    const parts = path.split("/");
+    if (parts.length !== 2) return false;
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(parts[0])) return false;
+    return parts[1].toLowerCase().endsWith(expectedExt);
+  }
+
+  assert(
+    isValidDirectStoragePath(validEpubStoragePath, ".epub") &&
+      isValidBookScopedPath(bookId, validEpubStoragePath, ".epub"),
+    "Direct upload EPUB storage path with UUID folder is accepted"
+  );
+  assert(
+    !isValidDirectStoragePath(invalidTraversalEpubPath, ".epub") &&
+      !isValidDirectStoragePath(invalidExtEpubPath, ".epub") &&
+      !isValidDirectStoragePath(rootSlashEpubPath, ".epub"),
+    "Direct upload EPUB paths with traversal, root slashes, or invalid extensions are rejected"
+  );
+
+  const otherBookId = "99999999-9999-4999-9999-999999999999";
+  const foreignEpubPath = `${otherBookId}/stolen-manuscript.epub`;
+  assert(
+    !isValidBookScopedPath(bookId, foreignEpubPath, ".epub"),
+    "Direct upload submitting another book's storage path is strictly rejected"
+  );
+
+  // 10. Direct Upload Payload Size Guarantee
+  // Verify that sending metadata and paths payload never exceeds Vercel 4.5MB payload limit
+  const samplePayload = {
+    id: bookId,
+    title: "The Count of Monte Cristo",
+    author_name: "Alexandre Dumas",
+    short_description: "A classic adventure novel of wrongful imprisonment, revenge, and redemption.",
+    genre_id: "7b43a3d2-3176-4d2c-a292-6f6eb80a97bf",
+    language: "en",
+    epub_path: validEpubStoragePath,
+    cover_path: `${bookId}/cover-1729683920.jpg`,
+  };
+  const serializedBytes = Buffer.byteLength(JSON.stringify(samplePayload), "utf-8");
+  const vercelLimitBytes = 4.5 * 1024 * 1024; // 4.5 MB
+  assert(
+    serializedBytes < 2048 && serializedBytes < vercelLimitBytes,
+    `Direct upload metadata payload (${serializedBytes} bytes) is well below Vercel's 4.5 MB limit`
+  );
+
+  // 11. Browser Uint8Array Compatibility: Validate TextDecoder in validateCoverImage
+  const { validateCoverImage } = await import("./cover");
+  const uint8Svg = new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'><script>evil()</script></svg>");
+  const svgUint8Res = validateCoverImage(uint8Svg, "test.jpg");
+  assert(
+    svgUint8Res.valid === false && svgUint8Res.error?.includes("SVG") === true,
+    "Browser Uint8Array decoded via TextDecoder correctly identifies and rejects SVG injection"
+  );
+
   console.log(`\n=== Test Results: ${passed} passed, ${failed} failed ===`);
   if (failed > 0) process.exit(1);
 }

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getAdminAuth } from "@/lib/auth/admin";
 import { createClient } from "@/lib/supabase/server";
 import { validateEpub } from "@/lib/validation/epub";
-import { validateCoverImage } from "@/lib/validation/cover";
+import { validateCoverImage, ALLOWED_COVER_EXTENSIONS } from "@/lib/validation/cover";
 import {
   STORAGE_BUCKETS,
   buildBookStoragePath,
@@ -20,6 +20,7 @@ import type {
   BookActionResponse,
   BookDetailResponse,
   BookFieldErrors,
+  CreateBookInput,
   PublicationStatus,
 } from "@/lib/types/book";
 
@@ -315,13 +316,17 @@ export async function getBookByIdAction(bookId: string): Promise<BookDetailRespo
 
 /**
  * Creates a new book in the catalogue:
- * 1. Validates metadata & assets (EPUB & Cover)
- * 2. Uploads EPUB to private bucket `published-epubs`
- * 3. Uploads Cover to private bucket `book-covers`
- * 4. Inserts row into `public.books` as 'draft'
- * 5. Cleans up orphaned uploads if database insert fails
+ * Mode A (Direct Upload, Recommended):
+ *   Accepts metadata and pre-uploaded private storage paths (epub_path, cover_path).
+ *   Completely bypasses Vercel Serverless Function 4.5MB payload limit.
+ * Mode B (Server-side Upload, Backward Compatible):
+ *   Accepts FormData with file streams for backward compatibility.
+ * Inserts row into `public.books` as 'draft'.
+ * Cleans up orphaned uploads if database insert fails.
  */
-export async function createBookAction(formData: FormData): Promise<BookActionResponse> {
+export async function createBookAction(
+  input: FormData | CreateBookInput
+): Promise<BookActionResponse> {
   const authCheck = await verifyServerAdmin();
   if (!authCheck.authorized) {
     return { success: false, error: authCheck.error };
@@ -329,12 +334,38 @@ export async function createBookAction(formData: FormData): Promise<BookActionRe
 
   const fieldErrors: BookFieldErrors = {};
 
-  // Extract metadata
-  const title = (formData.get("title") as string || "").trim();
-  const author_name = (formData.get("author_name") as string || "").trim();
-  const short_description = (formData.get("short_description") as string || "").trim() || null;
-  const genre_id = (formData.get("genre_id") as string || "").trim() || null;
-  const language = (formData.get("language") as string || "").trim() || "en";
+  let title = "";
+  let author_name = "";
+  let short_description: string | null = null;
+  let genre_id: string | null = null;
+  let language = "en";
+  let providedBookId: string | null = null;
+  let providedEpubPath: string | null = null;
+  let providedCoverPath: string | null = null;
+  let epubFile: File | null = null;
+  let coverFile: File | null = null;
+
+  if (input instanceof FormData) {
+    title = (input.get("title") as string || "").trim();
+    author_name = (input.get("author_name") as string || "").trim();
+    short_description = (input.get("short_description") as string || "").trim() || null;
+    genre_id = (input.get("genre_id") as string || "").trim() || null;
+    language = (input.get("language") as string || "").trim() || "en";
+    providedBookId = (input.get("id") as string || "").trim() || null;
+    providedEpubPath = (input.get("epub_path") as string || "").trim() || null;
+    providedCoverPath = (input.get("cover_path") as string || "").trim() || null;
+    epubFile = input.get("epub") as File | null;
+    coverFile = input.get("cover") as File | null;
+  } else {
+    title = (input.title || "").trim();
+    author_name = (input.author_name || "").trim();
+    short_description = (input.short_description || "").trim() || null;
+    genre_id = (input.genre_id || "").trim() || null;
+    language = (input.language || "").trim() || "en";
+    providedBookId = (input.id || "").trim() || null;
+    providedEpubPath = (input.epub_path || "").trim() || null;
+    providedCoverPath = (input.cover_path || "").trim() || null;
+  }
 
   // Validate metadata fields
   if (!title) {
@@ -359,12 +390,12 @@ export async function createBookAction(formData: FormData): Promise<BookActionRe
     fieldErrors.language = "Language code must be 10 characters or fewer.";
   }
 
-  // Extract files
-  const epubFile = formData.get("epub") as File | null;
-  const coverFile = formData.get("cover") as File | null;
+  const isDirectUpload = Boolean(providedEpubPath);
 
-  if (!epubFile || epubFile.size === 0) {
+  if (!isDirectUpload && (!epubFile || epubFile.size === 0)) {
     fieldErrors.epub = "An EPUB manuscript file is required.";
+  } else if (isDirectUpload && !providedEpubPath) {
+    fieldErrors.epub = "An EPUB storage path is required.";
   }
 
   // If initial metadata errors, bail out before processing files
@@ -372,6 +403,196 @@ export async function createBookAction(formData: FormData): Promise<BookActionRe
     return { success: false, fieldErrors };
   }
 
+  const supabase = await createClient();
+
+  // -------------------------------------------------------------
+  // PATH A: Direct Upload Flow (Pre-uploaded to private buckets)
+  // -------------------------------------------------------------
+  if (isDirectUpload) {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const bookId =
+      providedBookId && uuidRegex.test(providedBookId)
+        ? providedBookId
+        : crypto.randomUUID();
+
+    const cleanEpubPath = providedEpubPath!.trim();
+    if (
+      cleanEpubPath.includes("..") ||
+      cleanEpubPath.startsWith("/") ||
+      cleanEpubPath.includes("\\") ||
+      !cleanEpubPath.endsWith(".epub") ||
+      !cleanEpubPath.startsWith(`${bookId}/`)
+    ) {
+      return {
+        success: false,
+        fieldErrors: { epub: "Invalid EPUB storage path. Path must be scoped to the book UUID directory." },
+      };
+    }
+
+    const epubParts = cleanEpubPath.split("/");
+    if (epubParts.length !== 2 || !epubParts[1]) {
+      return {
+        success: false,
+        fieldErrors: { epub: "Invalid EPUB storage path hierarchy." },
+      };
+    }
+
+    let cleanCoverPath: string | null = null;
+    if (providedCoverPath) {
+      const trimmed = providedCoverPath.trim();
+      const hasValidExt = ALLOWED_COVER_EXTENSIONS.some((ext) =>
+        trimmed.toLowerCase().endsWith(ext)
+      );
+      if (
+        trimmed.includes("..") ||
+        trimmed.startsWith("/") ||
+        trimmed.includes("\\") ||
+        !hasValidExt ||
+        !trimmed.startsWith(`${bookId}/`)
+      ) {
+        return {
+          success: false,
+          fieldErrors: { cover: "Invalid cover storage path. Path must be scoped to the book UUID directory." },
+        };
+      }
+      const coverParts = trimmed.split("/");
+      if (coverParts.length !== 2 || !coverParts[1]) {
+        return {
+          success: false,
+          fieldErrors: { cover: "Invalid cover storage path hierarchy." },
+        };
+      }
+      cleanCoverPath = trimmed;
+    }
+
+    // Verify assets actually exist in private Supabase Storage before database creation
+    const epubFileName = epubParts[1];
+    const { data: epubFiles, error: epubListError } = await supabase.storage
+      .from(STORAGE_BUCKETS.PUBLISHED_EPUBS)
+      .list(bookId);
+
+    const epubExists = !epubListError && epubFiles?.some((f) => f.name === epubFileName);
+    if (!epubExists) {
+      return {
+        success: false,
+        fieldErrors: {
+          epub: "The specified EPUB manuscript file was not found in storage. Please re-upload.",
+        },
+      };
+    }
+
+    if (cleanCoverPath) {
+      const coverFileName = cleanCoverPath.split("/")[1];
+      const { data: coverFiles, error: coverListError } = await supabase.storage
+        .from(STORAGE_BUCKETS.BOOK_COVERS)
+        .list(bookId);
+
+      const coverExists = !coverListError && coverFiles?.some((f) => f.name === coverFileName);
+      if (!coverExists) {
+        return {
+          success: false,
+          fieldErrors: {
+            cover: "The specified cover image file was not found in storage. Please re-upload.",
+          },
+        };
+      }
+    }
+
+    try {
+      const { data: inserted, error: insertError } = await supabase
+        .from("books")
+        .insert({
+          id: bookId,
+          title,
+          author_name,
+          short_description,
+          genre_id,
+          language: language.toLowerCase(),
+          epub_path: cleanEpubPath,
+          cover_path: cleanCoverPath,
+          publication_status: "draft",
+          published_at: null,
+        })
+        .select(
+          "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, genre:genres(id, name, slug)"
+        )
+        .single();
+
+      if (insertError) {
+        console.error("[createBookAction] Database insert failed:", insertError.message);
+
+        // Rollback uploaded storage assets to prevent orphaned files
+        if (cleanEpubPath) {
+          await removeStorageAsset(supabase, STORAGE_BUCKETS.PUBLISHED_EPUBS, cleanEpubPath);
+        }
+        if (cleanCoverPath) {
+          await removeStorageAsset(supabase, STORAGE_BUCKETS.BOOK_COVERS, cleanCoverPath);
+        }
+
+        if (insertError.code === "42501") {
+          return {
+            success: false,
+            error: "Permission denied: Database RLS rejected book record creation.",
+          };
+        }
+        return {
+          success: false,
+          error: `Database insertion failed: ${insertError.message}. Uploaded assets have been safely cleaned up.`,
+        };
+      }
+
+      type RawJoined = Book & {
+        genre:
+          | { id: string; name: string; slug: string }
+          | { id: string; name: string; slug: string }[]
+          | null;
+      };
+      const row = inserted as unknown as RawJoined;
+
+      const formattedBook: BookWithGenre = {
+        id: row.id,
+        title: row.title,
+        author_name: row.author_name,
+        short_description: row.short_description,
+        cover_path: row.cover_path,
+        epub_path: row.epub_path,
+        language: row.language,
+        genre_id: row.genre_id,
+        publication_status: row.publication_status,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        published_at: row.published_at,
+        genre: Array.isArray(row.genre) ? row.genre[0] ?? null : row.genre ?? null,
+      };
+
+      revalidatePath("/dashboard/books");
+      revalidatePath("/dashboard");
+
+      return {
+        success: true,
+        data: formattedBook,
+      };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      console.error("[createBookAction] Unexpected exception:", msg);
+
+      if (cleanEpubPath) {
+        await removeStorageAsset(supabase, STORAGE_BUCKETS.PUBLISHED_EPUBS, cleanEpubPath);
+      }
+      if (cleanCoverPath) {
+        await removeStorageAsset(supabase, STORAGE_BUCKETS.BOOK_COVERS, cleanCoverPath);
+      }
+
+      return {
+        success: false,
+        error: `An unexpected error occurred during book creation: ${msg}. Cleaned up pending assets.`,
+      };
+    }
+  }
+
+  // -------------------------------------------------------------
+  // PATH B: Server-side file upload (Backward-compatible fallback)
+  // -------------------------------------------------------------
   // Read and validate EPUB
   let epubBuffer: Buffer;
   try {
@@ -418,7 +639,6 @@ export async function createBookAction(formData: FormData): Promise<BookActionRe
     }
   }
 
-  const supabase = await createClient();
   const bookId = crypto.randomUUID();
 
   // Storage paths
@@ -685,13 +905,14 @@ export async function updateBookMetadataAction(
 
 /**
  * Replaces the cover image of an existing book.
- * - Uploads new asset first
+ * - Mode A: Accepts direct uploaded coverPath
+ * - Mode B: Accepts FormData with file upload
  * - Updates database path
  * - Safely removes previous cover asset after database update succeeds
  */
 export async function replaceBookCoverAction(
   bookId: string,
-  formData: FormData
+  input: FormData | { coverPath: string }
 ): Promise<BookActionResponse> {
   const authCheck = await verifyServerAdmin();
   if (!authCheck.authorized) {
@@ -701,7 +922,102 @@ export async function replaceBookCoverAction(
   const cleanId = (bookId || "").trim();
   if (!cleanId) return { success: false, error: "Missing book identifier." };
 
-  const coverFile = formData.get("cover") as File | null;
+  let directCoverPath: string | null = null;
+  let coverFile: File | null = null;
+
+  if (input instanceof FormData) {
+    directCoverPath = input.get("cover_path") as string | null;
+    coverFile = input.get("cover") as File | null;
+  } else {
+    directCoverPath = input.coverPath;
+  }
+
+  const supabase = await createClient();
+
+  // 1. Fetch current book to get old cover path
+  const { data: currentBook, error: fetchErr } = await supabase
+    .from("books")
+    .select("id, cover_path")
+    .eq("id", cleanId)
+    .single();
+
+  if (fetchErr || !currentBook) {
+    return { success: false, error: "Book not found." };
+  }
+
+  const oldCoverPath = currentBook.cover_path;
+
+  // PATH A: Direct upload with pre-uploaded cover path
+  if (directCoverPath) {
+    const newCoverPath = directCoverPath.trim();
+    const hasValidExt = ALLOWED_COVER_EXTENSIONS.some((ext) =>
+      newCoverPath.toLowerCase().endsWith(ext)
+    );
+    if (
+      newCoverPath.includes("..") ||
+      newCoverPath.startsWith("/") ||
+      newCoverPath.includes("\\") ||
+      !hasValidExt ||
+      !newCoverPath.startsWith(`${cleanId}/`)
+    ) {
+      return { success: false, fieldErrors: { cover: "Invalid replacement cover path. Path must be scoped to this book." } };
+    }
+
+    const coverParts = newCoverPath.split("/");
+    if (coverParts.length !== 2 || !coverParts[1]) {
+      return { success: false, fieldErrors: { cover: "Invalid replacement cover path hierarchy." } };
+    }
+
+    // Verify asset exists in storage before updating database
+    const coverFileName = coverParts[1];
+    const { data: coverFiles, error: coverListErr } = await supabase.storage
+      .from(STORAGE_BUCKETS.BOOK_COVERS)
+      .list(cleanId);
+
+    const coverExists = !coverListErr && coverFiles?.some((f) => f.name === coverFileName);
+    if (!coverExists) {
+      return { success: false, fieldErrors: { cover: "Replacement cover file was not found in storage. Please re-upload." } };
+    }
+
+    const { data: updated, error: updateError } = await supabase
+      .from("books")
+      .update({
+        cover_path: newCoverPath,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", cleanId)
+      .select(
+        "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, genre:genres(id, name, slug)"
+      )
+      .single();
+
+    if (updateError || !updated) {
+      await removeStorageAsset(supabase, STORAGE_BUCKETS.BOOK_COVERS, newCoverPath);
+      return { success: false, error: "Failed to update book record with new cover path." };
+    }
+
+    if (oldCoverPath && oldCoverPath !== newCoverPath) {
+      await removeStorageAsset(supabase, STORAGE_BUCKETS.BOOK_COVERS, oldCoverPath);
+    }
+
+    const { url: signedCoverUrl } = await createSignedAssetUrl(
+      supabase,
+      STORAGE_BUCKETS.BOOK_COVERS,
+      newCoverPath,
+      600
+    );
+
+    revalidatePath("/dashboard/books");
+    revalidatePath(`/dashboard/books/${cleanId}`);
+
+    return {
+      success: true,
+      data: updated as unknown as BookWithGenre,
+      signedCoverUrl,
+    };
+  }
+
+  // PATH B: Server-side file upload
   if (!coverFile || coverFile.size === 0) {
     return { success: false, fieldErrors: { cover: "Please select a replacement cover image." } };
   }
@@ -719,20 +1035,6 @@ export async function replaceBookCoverAction(
     return { success: false, fieldErrors: { cover: validation.error || "Invalid cover image." } };
   }
 
-  const supabase = await createClient();
-
-  // 1. Fetch current book to get old cover path
-  const { data: currentBook, error: fetchErr } = await supabase
-    .from("books")
-    .select("id, cover_path")
-    .eq("id", cleanId)
-    .single();
-
-  if (fetchErr || !currentBook) {
-    return { success: false, error: "Book not found." };
-  }
-
-  const oldCoverPath = currentBook.cover_path;
   const newCoverPath = buildBookStoragePath(cleanId, "cover", coverFile.name);
 
   // 2. Upload new cover asset FIRST
@@ -792,13 +1094,14 @@ export async function replaceBookCoverAction(
 
 /**
  * Replaces the EPUB manuscript of an existing book.
- * - Uploads new asset first
+ * - Mode A: Accepts direct uploaded epubPath
+ * - Mode B: Accepts FormData with file upload
  * - Updates database path
  * - Safely removes previous EPUB asset after database update succeeds
  */
 export async function replaceBookEpubAction(
   bookId: string,
-  formData: FormData
+  input: FormData | { epubPath: string }
 ): Promise<BookActionResponse> {
   const authCheck = await verifyServerAdmin();
   if (!authCheck.authorized) {
@@ -808,7 +1111,91 @@ export async function replaceBookEpubAction(
   const cleanId = (bookId || "").trim();
   if (!cleanId) return { success: false, error: "Missing book identifier." };
 
-  const epubFile = formData.get("epub") as File | null;
+  let directEpubPath: string | null = null;
+  let epubFile: File | null = null;
+
+  if (input instanceof FormData) {
+    directEpubPath = input.get("epub_path") as string | null;
+    epubFile = input.get("epub") as File | null;
+  } else {
+    directEpubPath = input.epubPath;
+  }
+
+  const supabase = await createClient();
+
+  // 1. Fetch current book to get old epub path
+  const { data: currentBook, error: fetchErr } = await supabase
+    .from("books")
+    .select("id, epub_path")
+    .eq("id", cleanId)
+    .single();
+
+  if (fetchErr || !currentBook) {
+    return { success: false, error: "Book not found." };
+  }
+
+  const oldEpubPath = currentBook.epub_path;
+
+  // PATH A: Direct upload with pre-uploaded EPUB path
+  if (directEpubPath) {
+    const newEpubPath = directEpubPath.trim();
+    if (
+      newEpubPath.includes("..") ||
+      newEpubPath.startsWith("/") ||
+      newEpubPath.includes("\\") ||
+      !newEpubPath.endsWith(".epub") ||
+      !newEpubPath.startsWith(`${cleanId}/`)
+    ) {
+      return { success: false, fieldErrors: { epub: "Invalid replacement EPUB path. Path must be scoped to this book." } };
+    }
+
+    const epubParts = newEpubPath.split("/");
+    if (epubParts.length !== 2 || !epubParts[1]) {
+      return { success: false, fieldErrors: { epub: "Invalid replacement EPUB path hierarchy." } };
+    }
+
+    // Verify asset exists in storage before updating database
+    const epubFileName = epubParts[1];
+    const { data: epubFiles, error: epubListErr } = await supabase.storage
+      .from(STORAGE_BUCKETS.PUBLISHED_EPUBS)
+      .list(cleanId);
+
+    const epubExists = !epubListErr && epubFiles?.some((f) => f.name === epubFileName);
+    if (!epubExists) {
+      return { success: false, fieldErrors: { epub: "Replacement EPUB file was not found in storage. Please re-upload." } };
+    }
+
+    const { data: updated, error: updateError } = await supabase
+      .from("books")
+      .update({
+        epub_path: newEpubPath,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", cleanId)
+      .select(
+        "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, genre:genres(id, name, slug)"
+      )
+      .single();
+
+    if (updateError || !updated) {
+      await removeStorageAsset(supabase, STORAGE_BUCKETS.PUBLISHED_EPUBS, newEpubPath);
+      return { success: false, error: "Failed to update book record with new EPUB path." };
+    }
+
+    if (oldEpubPath && oldEpubPath !== newEpubPath) {
+      await removeStorageAsset(supabase, STORAGE_BUCKETS.PUBLISHED_EPUBS, oldEpubPath);
+    }
+
+    revalidatePath("/dashboard/books");
+    revalidatePath(`/dashboard/books/${cleanId}`);
+
+    return {
+      success: true,
+      data: updated as unknown as BookWithGenre,
+    };
+  }
+
+  // PATH B: Server-side file upload
   if (!epubFile || epubFile.size === 0) {
     return { success: false, fieldErrors: { epub: "Please select a replacement EPUB file." } };
   }
@@ -826,20 +1213,6 @@ export async function replaceBookEpubAction(
     return { success: false, fieldErrors: { epub: validation.error || "Invalid EPUB file." } };
   }
 
-  const supabase = await createClient();
-
-  // 1. Fetch current book to get old epub path
-  const { data: currentBook, error: fetchErr } = await supabase
-    .from("books")
-    .select("id, epub_path")
-    .eq("id", cleanId)
-    .single();
-
-  if (fetchErr || !currentBook) {
-    return { success: false, error: "Book not found." };
-  }
-
-  const oldEpubPath = currentBook.epub_path;
   const newEpubPath = buildBookStoragePath(cleanId, "epub", epubFile.name);
 
   // 2. Upload new EPUB asset FIRST
