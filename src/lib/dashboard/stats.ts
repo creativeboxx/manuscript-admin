@@ -80,8 +80,8 @@ export function mapDashboardStats(outcomes: {
 }
 
 /**
- * Query pending submissions with graceful fallback for status values.
- * Inspects both 'under_review' (workflow chip in UI) and 'pending' without fetching rows.
+ * Query pending submissions count without fetching row payloads.
+ * Targets review_status = 'pending' using HTTP HEAD count=exact.
  */
 async function fetchSubmissionsCount(
   supabase: SupabaseClient
@@ -90,21 +90,9 @@ async function fetchSubmissionsCount(
     const res = await supabase
       .from("submissions")
       .select("*", { count: "exact", head: true })
-      .or("review_status.eq.under_review,review_status.eq.pending");
+      .eq("review_status", "pending");
 
     if (res.error) {
-      // If error is code 42704 (undefined object/enum) or 22P02 (invalid enum input), fallback to "under_review"
-      if (res.error.code === "42704" || res.error.code === "22P02") {
-        const fallbackRes = await supabase
-          .from("submissions")
-          .select("*", { count: "exact", head: true })
-          .eq("review_status", "under_review");
-
-        return {
-          count: typeof fallbackRes.count === "number" ? fallbackRes.count : null,
-          error: fallbackRes.error,
-        };
-      }
       return { count: null, error: res.error };
     }
 

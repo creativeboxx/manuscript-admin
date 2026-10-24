@@ -1,62 +1,43 @@
-import styles from "../section.module.css";
-import { Inbox, Search, ShieldAlert, Sparkles } from "lucide-react";
+import { Metadata } from "next";
+import { requireAdmin } from "@/lib/auth/admin";
+import { getSubmissionsAction } from "./actions";
+import { SubmissionsManager } from "@/components/submissions/SubmissionsManager";
+import type { SubmissionStatusCounts } from "@/lib/types/submission";
 
-export default function SubmissionsPage() {
+export const metadata: Metadata = {
+  title: "Submissions Queue · Manuscript Admin",
+  description: "Review and moderate author manuscript submissions.",
+};
+
+export const dynamic = "force-dynamic";
+
+export default async function SubmissionsPage() {
+  // Ensure the user is an authorized administrator
+  await requireAdmin();
+
+  // Load initial page of submissions from server action
+  const initialResult = await getSubmissionsAction({
+    page: 1,
+    pageSize: 10,
+    status: "all",
+    sortBy: "newest",
+  });
+
+  const defaultCounts: SubmissionStatusCounts = {
+    total: 0,
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+  };
+
   return (
-    <div className={styles.container}>
-      <div className={styles.headerRow}>
-        <div className={styles.titleArea}>
-          <h1 className={styles.title}>Author Submissions</h1>
-          <p className={styles.subtitle}>
-            Review manuscript submissions received from the author submission portal.
-          </p>
-        </div>
-      </div>
-
-      <div className={styles.disclaimerBanner}>
-        <ShieldAlert size={18} style={{ flexShrink: 0 }} />
-        <span>
-          <strong>Milestone 1 Scope:</strong> Moderation workflows (approve, reject, request revision) are deferred to Milestone 2.
-        </span>
-      </div>
-
-      <div className={styles.toolbar}>
-        <div className={styles.searchWrapper}>
-          <Search size={16} className={styles.searchIcon} />
-          <input
-            type="text"
-            placeholder="Search by submission title or author..."
-            className={styles.searchInput}
-            readOnly
-          />
-        </div>
-
-        <div className={styles.filterGroup}>
-          <span className={`${styles.filterChip} ${styles.filterChipActive}`}>All Submissions</span>
-          <span className={styles.filterChip}>Under Review</span>
-          <span className={styles.filterChip}>Approved</span>
-          <span className={styles.filterChip}>Rejected</span>
-        </div>
-      </div>
-
-      <div className={styles.contentCard}>
-        <div className={styles.emptyState}>
-          <div className={styles.emptyIcon}>
-            <Inbox size={28} />
-          </div>
-          <h2 className={styles.emptyTitle}>Submissions Pipeline Ready</h2>
-          <p className={styles.emptySubtitle}>
-            The <code>submissions</code> table in your Supabase backend is registered.
-            Live queue streaming and submission review cards will activate in the moderation milestone.
-          </p>
-          <div style={{ marginTop: 8 }}>
-            <span className="badge-neutral">
-              <Sparkles size={12} />
-              Read-Only Navigation Verified
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
+    <SubmissionsManager
+      initialSubmissions={
+        initialResult.success && initialResult.data ? initialResult.data : []
+      }
+      initialCounts={initialResult.counts ?? defaultCounts}
+      initialTotalCount={initialResult.totalCount ?? 0}
+      initialError={!initialResult.success ? initialResult.error : null}
+    />
   );
 }
