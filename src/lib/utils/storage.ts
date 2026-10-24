@@ -66,6 +66,42 @@ export function buildBookStoragePath(
 }
 
 /**
+ * Validates that a storage path is safely scoped to a specific book UUID.
+ * Ensures the path starts with `${bookId}/`, contains no directory traversal,
+ * no leading slashes, no backslashes, no null bytes, and has a simple two-part structure (folder/file).
+ */
+export function isScopedBookStoragePath(bookId: string, path: string): boolean {
+  if (!bookId || !path) return false;
+
+  const UUID_REGEX =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const cleanBookId = bookId.trim();
+  if (!UUID_REGEX.test(cleanBookId)) return false;
+
+  const normalized = path.trim();
+  if (
+    normalized.includes("..") ||
+    normalized.startsWith("/") ||
+    normalized.includes("\\") ||
+    normalized.includes("\0")
+  ) {
+    return false;
+  }
+
+  const expectedPrefix = `${cleanBookId}/`;
+  if (!normalized.startsWith(expectedPrefix)) {
+    return false;
+  }
+
+  const parts = normalized.split("/");
+  if (parts.length !== 2 || !parts[1]) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
  * Generates a short-lived signed URL for an asset in a private bucket.
  * Default expiration is 5 minutes (300 seconds).
  */
@@ -97,7 +133,8 @@ export async function createSignedAssetUrl(
 
 /**
  * Safely removes an asset from private Storage.
- * Used during cleanup on partial failures or asset replacement.
+ * Supabase Storage removal is idempotent: deleting an already-absent or nonexistent
+ * file succeeds without error, ensuring retries remain safe after partial failures.
  */
 export async function removeStorageAsset(
   supabase: SupabaseClient,

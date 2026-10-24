@@ -22,7 +22,9 @@ import type {
   BookFieldErrors,
   CreateBookInput,
   PublicationStatus,
+  DeleteBookResponse,
 } from "@/lib/types/book";
+import { executeBookDeletionCore } from "@/lib/books/deletion";
 
 /**
  * Server-side verification of administrator authorization.
@@ -1504,5 +1506,49 @@ export async function getSignedCoverUrlAction(
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
     return { success: false, error: msg };
+  }
+}
+
+/**
+ * Deletes a book from the catalogue and cleans up its private storage assets.
+ * Strictly requires verified administrator privileges.
+ */
+export async function deleteBookAction(
+  bookId: string
+): Promise<DeleteBookResponse> {
+  const authCheck = await verifyServerAdmin();
+  if (!authCheck.authorized) {
+    return {
+      success: false,
+      error: "Unauthorized: Administrator privileges required to delete books.",
+    };
+  }
+
+  const cleanId = (bookId || "").trim();
+  if (!cleanId) {
+    return { success: false, error: "Missing book identifier." };
+  }
+
+  try {
+    const supabase = await createClient();
+    const result = await executeBookDeletionCore(supabase, cleanId);
+
+    if (result.success) {
+      try {
+        revalidatePath("/dashboard/books");
+        revalidatePath("/dashboard");
+      } catch (revErr) {
+        console.warn("[deleteBookAction] Revalidation notice:", revErr);
+      }
+    }
+
+    return result;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unexpected deletion error";
+    console.error("[deleteBookAction] Exception:", msg);
+    return {
+      success: false,
+      error: `An unexpected error occurred during book deletion: ${msg}`,
+    };
   }
 }

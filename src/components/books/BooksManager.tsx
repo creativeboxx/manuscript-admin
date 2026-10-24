@@ -21,12 +21,14 @@ import {
   CheckCircle2,
   FileEdit,
   Archive,
+  Trash2,
 } from "lucide-react";
 import styles from "./books.module.css";
 import { BookDetailsModal } from "./BookDetailsModal";
+import { DeleteBookDialog } from "./DeleteBookDialog";
 import { ToastNotification, type ToastMessage } from "@/components/genres/ToastNotification";
 import { formatGenreDate } from "@/lib/utils/slug";
-import { getBooksAction } from "@/app/dashboard/books/actions";
+import { getBooksAction, deleteBookAction } from "@/app/dashboard/books/actions";
 import type {
   BookWithGenre,
   BookStatusCounts,
@@ -71,6 +73,8 @@ export function BooksManager({
   // Modals & Notifications
   const [selectedBookForDetails, setSelectedBookForDetails] = useState<BookWithGenre | null>(null);
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState<boolean>(false);
+  const [selectedBookForDelete, setSelectedBookForDelete] = useState<BookWithGenre | null>(null);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const addToast = useCallback((type: "success" | "error", text: string) => {
@@ -206,6 +210,12 @@ export function BooksManager({
     setIsDetailsModalOpen(true);
   };
 
+  // Open delete confirmation dialog
+  const handleOpenDelete = (book: BookWithGenre) => {
+    setSelectedBookForDelete(book);
+    setIsDeleteDialogOpen(true);
+  };
+
 
   const hasActiveFilters =
     searchQuery.trim() !== "" ||
@@ -234,6 +244,26 @@ export function BooksManager({
           setSelectedBookForDetails(updated);
           // Refresh counts
           fetchBooks();
+        }}
+      />
+
+      {/* Delete Book Confirmation Dialog */}
+      <DeleteBookDialog
+        book={selectedBookForDelete}
+        isOpen={isDeleteDialogOpen}
+        onClose={() => {
+          setIsDeleteDialogOpen(false);
+          setSelectedBookForDelete(null);
+        }}
+        onConfirm={async (bookToDelete) => {
+          const res = await deleteBookAction(bookToDelete.id);
+          if (res.success) {
+            addToast("success", `Successfully deleted "${bookToDelete.title}".`);
+            setIsDeleteDialogOpen(false);
+            setSelectedBookForDelete(null);
+            await fetchBooks();
+          }
+          return res;
         }}
       />
 
@@ -671,10 +701,22 @@ export function BooksManager({
                               href={`/dashboard/books/${book.id}`}
                               className={`${styles.actionBtn} ${styles.actionBtnEdit}`}
                               title="Edit book metadata & assets"
+                              aria-label={`Edit ${book.title}`}
                             >
                               <Edit size={13} />
                               <span>Edit</span>
                             </Link>
+
+                            <button
+                              type="button"
+                              className={`${styles.actionBtn} ${styles.actionBtnDelete}`}
+                              onClick={() => handleOpenDelete(book)}
+                              title={`Delete ${book.title}`}
+                              aria-label={`Delete ${book.title}`}
+                            >
+                              <Trash2 size={13} />
+                              <span>Delete</span>
+                            </button>
                           </div>
                         </td>
                       </tr>

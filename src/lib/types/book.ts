@@ -92,3 +92,11 @@ export interface BookDetailResponse {
   error?: string;
 }
 
+export interface DeleteBookResponse {
+  success: boolean;
+  deletedBookId?: string;
+  error?: string;
+  partialCleanup?: boolean;
+  recoveryRecommendation?: string;
+}
+
