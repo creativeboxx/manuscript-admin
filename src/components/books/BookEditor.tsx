@@ -32,6 +32,10 @@ import {
   updatePublicationStatusAction,
   getSignedEpubDownloadUrlAction,
 } from "@/app/dashboard/books/actions";
+import { createClient } from "@/lib/supabase/client";
+import { validateEpub } from "@/lib/validation/epub";
+import { validateCoverImage } from "@/lib/validation/cover";
+import { buildBookStoragePath, STORAGE_BUCKETS } from "@/lib/utils/storage";
 import type {
   BookWithGenre,
   PublicationStatus,
@@ -133,61 +137,149 @@ export function BookEditor({
     });
   };
 
-  // Handle Replace Cover File
+  // Handle Replace Cover File via direct Supabase Storage upload
   const handleCoverFileSelected = async (file: File) => {
     if (!file) return;
 
     setIsReplacingCover(true);
-    const formData = new FormData();
-    formData.append("cover", file);
+    let uploadedCoverPath: string | null = null;
+    const supabase = createClient();
 
-    startTransition(async () => {
-      try {
-        const res = await replaceBookCoverAction(book.id, formData);
-        if (!res.success) {
-          addToast("error", res.error || "Failed to replace cover image.");
-        } else if (res.data) {
-          setBook(res.data);
-          if (res.signedCoverUrl) {
-            setSignedCoverUrl(res.signedCoverUrl);
-          }
-          addToast("success", "Cover image replaced successfully.");
-        }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Error uploading cover";
-        addToast("error", msg);
-      } finally {
+    try {
+      // 1. Binary validation
+      const arrayBuffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuffer);
+      const validation = validateCoverImage(bytes, file.name);
+
+      if (!validation.valid) {
+        addToast("error", validation.error || "Invalid cover image file.");
         setIsReplacingCover(false);
         if (coverFileRef.current) coverFileRef.current.value = "";
+        return;
       }
-    });
+
+      // 2. Direct upload to book-covers
+      const newCoverPath = buildBookStoragePath(book.id, "cover", file.name);
+      const { error: uploadError } = await supabase.storage
+        .from(STORAGE_BUCKETS.BOOK_COVERS)
+        .upload(newCoverPath, file, {
+          contentType: validation.mimeType || "image/jpeg",
+          upsert: true,
+        });
+
+      if (uploadError) {
+        addToast("error", `Cover upload failed: ${uploadError.message}`);
+        setIsReplacingCover(false);
+        if (coverFileRef.current) coverFileRef.current.value = "";
+        return;
+      }
+      uploadedCoverPath = newCoverPath;
+
+      // 3. Update database record with new cover path (wrapped in startTransition)
+      startTransition(async () => {
+        try {
+          const res = await replaceBookCoverAction(book.id, { coverPath: newCoverPath });
+          if (!res.success) {
+            // Rollback uploaded file
+            await supabase.storage.from(STORAGE_BUCKETS.BOOK_COVERS).remove([newCoverPath]);
+            addToast("error", res.error || "Failed to replace cover image.");
+          } else if (res.data) {
+            setBook(res.data);
+            if (res.signedCoverUrl) {
+              setSignedCoverUrl(res.signedCoverUrl);
+            }
+            addToast("success", "Cover image replaced successfully.");
+          }
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : "Error updating cover record";
+          addToast("error", msg);
+        } finally {
+          setIsReplacingCover(false);
+          if (coverFileRef.current) coverFileRef.current.value = "";
+        }
+      });
+    } catch (err: unknown) {
+      if (uploadedCoverPath) {
+        try {
+          await supabase.storage.from(STORAGE_BUCKETS.BOOK_COVERS).remove([uploadedCoverPath]);
+        } catch {}
+      }
+      const msg = err instanceof Error ? err.message : "Error uploading cover";
+      addToast("error", msg);
+      setIsReplacingCover(false);
+      if (coverFileRef.current) coverFileRef.current.value = "";
+    }
   };
 
-  // Handle Replace EPUB File
+  // Handle Replace EPUB File via direct Supabase Storage upload
   const handleEpubFileSelected = async (file: File) => {
     if (!file) return;
 
     setIsReplacingEpub(true);
-    const formData = new FormData();
-    formData.append("epub", file);
+    let uploadedEpubPath: string | null = null;
+    const supabase = createClient();
 
-    startTransition(async () => {
-      try {
-        const res = await replaceBookEpubAction(book.id, formData);
-        if (!res.success) {
-          addToast("error", res.error || "Failed to replace EPUB manuscript.");
-        } else if (res.data) {
-          setBook(res.data);
-          addToast("success", "EPUB manuscript validated and replaced successfully.");
-        }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Error uploading EPUB";
-        addToast("error", msg);
-      } finally {
+    try {
+      // 1. Binary validation
+      const arrayBuffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuffer);
+      const validation = await validateEpub(bytes, file.name);
+
+      if (!validation.valid) {
+        addToast("error", validation.error || "Invalid EPUB file.");
         setIsReplacingEpub(false);
         if (epubFileRef.current) epubFileRef.current.value = "";
+        return;
       }
-    });
+
+      // 2. Direct upload to published-epubs
+      const newEpubPath = buildBookStoragePath(book.id, "epub", file.name);
+      const { error: uploadError } = await supabase.storage
+        .from(STORAGE_BUCKETS.PUBLISHED_EPUBS)
+        .upload(newEpubPath, file, {
+          contentType: "application/epub+zip",
+          upsert: true,
+        });
+
+      if (uploadError) {
+        addToast("error", `EPUB upload failed: ${uploadError.message}`);
+        setIsReplacingEpub(false);
+        if (epubFileRef.current) epubFileRef.current.value = "";
+        return;
+      }
+      uploadedEpubPath = newEpubPath;
+
+      // 3. Update database record with new EPUB path (wrapped in startTransition)
+      startTransition(async () => {
+        try {
+          const res = await replaceBookEpubAction(book.id, { epubPath: newEpubPath });
+          if (!res.success) {
+            // Rollback uploaded file
+            await supabase.storage.from(STORAGE_BUCKETS.PUBLISHED_EPUBS).remove([newEpubPath]);
+            addToast("error", res.error || "Failed to replace EPUB manuscript.");
+          } else if (res.data) {
+            setBook(res.data);
+            addToast("success", "EPUB manuscript validated and replaced successfully.");
+          }
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : "Error updating EPUB record";
+          addToast("error", msg);
+        } finally {
+          setIsReplacingEpub(false);
+          if (epubFileRef.current) epubFileRef.current.value = "";
+        }
+      });
+    } catch (err: unknown) {
+      if (uploadedEpubPath) {
+        try {
+          await supabase.storage.from(STORAGE_BUCKETS.PUBLISHED_EPUBS).remove([uploadedEpubPath]);
+        } catch {}
+      }
+      const msg = err instanceof Error ? err.message : "Error uploading EPUB";
+      addToast("error", msg);
+      setIsReplacingEpub(false);
+      if (epubFileRef.current) epubFileRef.current.value = "";
+    }
   };
 
   // Handle Download EPUB (Admin Preview)
