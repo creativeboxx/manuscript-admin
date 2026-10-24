@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { getAdminAuth } from "@/lib/auth/admin";
+import { getDashboardStatsAction } from "./actions";
 import styles from "./dashboard.module.css";
 import {
+  BookCheck,
+  FileEdit,
+  Archive,
   BookCopy,
   Inbox,
   Tags,
@@ -15,6 +19,7 @@ import {
 
 export default async function DashboardOverviewPage() {
   const auth = await getAdminAuth();
+  const { data: stats } = await getDashboardStatsAction();
 
   return (
     <div className={styles.container}>
@@ -38,45 +43,107 @@ export default async function DashboardOverviewPage() {
 
       {/* Primary Metrics Grid */}
       <div className={styles.statsGrid}>
+        {/* 1. Published Books */}
         <div className={styles.statCard}>
           <div className={styles.statHeader}>
-            <span className={styles.statLabel}>Books Catalog</span>
+            <span className={styles.statLabel}>Published Books</span>
             <div className={styles.statIconWrapper}>
-              <BookCopy size={18} />
+              <BookCheck size={18} />
             </div>
           </div>
-          <div className={styles.statValue}>—</div>
+          <div className={styles.statValue}>
+            {stats.publishedBooks.value !== null ? stats.publishedBooks.value : "—"}
+          </div>
           <div className={styles.statFooter}>
-            <span>Schema: &quot;books&quot; table active</span>
+            <span>
+              {stats.publishedBooks.status === "available"
+                ? "Live in reader catalog"
+                : stats.publishedBooks.error || "Unable to load"}
+            </span>
           </div>
         </div>
 
+        {/* 2. Draft Books */}
         <div className={styles.statCard}>
           <div className={styles.statHeader}>
-            <span className={styles.statLabel}>Submissions Queue</span>
+            <span className={styles.statLabel}>Draft Books</span>
             <div className={styles.statIconWrapper}>
-              <Inbox size={18} />
+              <FileEdit size={18} />
             </div>
           </div>
-          <div className={styles.statValue}>—</div>
+          <div className={styles.statValue}>
+            {stats.draftBooks.value !== null ? stats.draftBooks.value : "—"}
+          </div>
           <div className={styles.statFooter}>
-            <span>Schema: &quot;submissions&quot; table active</span>
+            <span>
+              {stats.draftBooks.status === "available"
+                ? "In preparation / draft"
+                : stats.draftBooks.error || "Unable to load"}
+            </span>
           </div>
         </div>
 
+        {/* 3. Unpublished Books */}
         <div className={styles.statCard}>
           <div className={styles.statHeader}>
-            <span className={styles.statLabel}>Genres Taxonomy</span>
+            <span className={styles.statLabel}>Unpublished Books</span>
+            <div className={styles.statIconWrapper}>
+              <Archive size={18} />
+            </div>
+          </div>
+          <div className={styles.statValue}>
+            {stats.unpublishedBooks.value !== null ? stats.unpublishedBooks.value : "—"}
+          </div>
+          <div className={styles.statFooter}>
+            <span>
+              {stats.unpublishedBooks.status === "available"
+                ? "Archived / unlisted"
+                : stats.unpublishedBooks.error || "Unable to load"}
+            </span>
+          </div>
+        </div>
+
+        {/* 4. Total Genres */}
+        <div className={styles.statCard}>
+          <div className={styles.statHeader}>
+            <span className={styles.statLabel}>Total Genres</span>
             <div className={styles.statIconWrapper}>
               <Tags size={18} />
             </div>
           </div>
-          <div className={styles.statValue}>—</div>
+          <div className={styles.statValue}>
+            {stats.totalGenres.value !== null ? stats.totalGenres.value : "—"}
+          </div>
           <div className={styles.statFooter}>
-            <span>Schema: &quot;genres&quot; table active</span>
+            <span>
+              {stats.totalGenres.status === "available"
+                ? "Active taxonomy categories"
+                : stats.totalGenres.error || "Unable to load"}
+            </span>
           </div>
         </div>
 
+        {/* 5. Pending Submissions */}
+        <div className={styles.statCard}>
+          <div className={styles.statHeader}>
+            <span className={styles.statLabel}>Pending Submissions</span>
+            <div className={styles.statIconWrapper}>
+              <Inbox size={18} />
+            </div>
+          </div>
+          <div className={styles.statValue}>
+            {stats.pendingSubmissions.value !== null ? stats.pendingSubmissions.value : "—"}
+          </div>
+          <div className={styles.statFooter}>
+            <span>
+              {stats.pendingSubmissions.status === "available"
+                ? "Awaiting editorial review"
+                : stats.pendingSubmissions.error || "Queue moderation pending setup"}
+            </span>
+          </div>
+        </div>
+
+        {/* 6. Storage Buckets */}
         <div className={styles.statCard}>
           <div className={styles.statHeader}>
             <span className={styles.statLabel}>Storage Buckets</span>
