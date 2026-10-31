@@ -21,6 +21,7 @@ import {
   Sparkles,
   Archive,
   FileEdit,
+  BarChart3,
 } from "lucide-react";
 import styles from "./bookEditor.module.css";
 import { ToastNotification, type ToastMessage } from "@/components/genres/ToastNotification";
@@ -431,6 +432,27 @@ export function BookEditor({
 
           {book.publication_status === "published" && (
             <>
+              <Link
+                href={`/dashboard/analytics?bookId=${book.id}`}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "0.5rem 0.875rem",
+                  borderRadius: "0.5rem",
+                  fontSize: "0.8125rem",
+                  fontWeight: 600,
+                  textDecoration: "none",
+                  background: "rgba(45, 212, 191, 0.1)",
+                  border: "1px solid rgba(45, 212, 191, 0.25)",
+                  color: "#2dd4bf",
+                  transition: "all 0.15s ease",
+                }}
+                title="View reader telemetry analytics for this published book"
+              >
+                <BarChart3 size={15} />
+                <span>Reader Analytics</span>
+              </Link>
               <button
                 type="button"
                 className={styles.unpublishBtn}

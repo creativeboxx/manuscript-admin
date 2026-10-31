@@ -78,6 +78,10 @@ export async function requireAdmin(): Promise<{ user: User; role: string }> {
     redirect("/login");
   }
 
+  if (!result.isAdmin) {
+    redirect("/dashboard/analytics");
+  }
+
   return {
     user: result.user,
     role: result.role,

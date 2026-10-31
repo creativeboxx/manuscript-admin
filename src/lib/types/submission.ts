@@ -99,6 +99,20 @@ export interface SubmissionDetailResponse {
 }
 
 /**
+ * Review decision options for administrator moderation.
+ */
+export type SubmissionReviewDecision = "approved" | "rejected";
+
+/**
+ * Parameters for the administrator submission review action.
+ */
+export interface ReviewSubmissionParams {
+  submissionId: string;
+  decision: SubmissionReviewDecision;
+  reviewNotes?: string | null;
+}
+
+/**
  * Generic response envelope for review actions (approve, reject, status transitions).
  */
 export interface SubmissionActionResponse {

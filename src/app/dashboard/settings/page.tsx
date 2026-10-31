@@ -1,4 +1,5 @@
-import { getAdminAuth } from "@/lib/auth/admin";
+import { Metadata } from "next";
+import { requireAdmin } from "@/lib/auth/admin";
 import styles from "../section.module.css";
 import settingsStyles from "./settings.module.css";
 import {
@@ -8,8 +9,15 @@ import {
   KeyRound,
 } from "lucide-react";
 
+export const metadata: Metadata = {
+  title: "System Settings · Manuscript Admin",
+  description: "Administrative configuration, connected infrastructure, and access control audit.",
+};
+
+export const dynamic = "force-dynamic";
+
 export default async function SettingsPage() {
-  const auth = await getAdminAuth();
+  const auth = await requireAdmin();
 
   return (
     <div className={styles.container}>

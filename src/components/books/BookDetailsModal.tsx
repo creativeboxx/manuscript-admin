@@ -16,6 +16,7 @@ import {
   Edit,
   CheckCircle2,
   Archive,
+  BarChart3,
 } from "lucide-react";
 import styles from "./books.module.css";
 import { formatGenreDate } from "@/lib/utils/slug";
@@ -357,16 +358,36 @@ export function BookDetailsModal({
             )}
 
             {book.publication_status === "published" && (
-              <button
-                type="button"
-                className={styles.secondaryBtn}
-                style={{ padding: "6px 12px", fontSize: "0.75rem" }}
-                onClick={() => handleQuickStatusChange("unpublished")}
-                disabled={isUpdatingStatus}
-              >
-                <Archive size={13} />
-                <span>Unpublish</span>
-              </button>
+              <>
+                <Link
+                  href={`/dashboard/analytics?bookId=${book.id}`}
+                  className={styles.secondaryBtn}
+                  style={{
+                    padding: "6px 12px",
+                    fontSize: "0.75rem",
+                    textDecoration: "none",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    color: "#2dd4bf",
+                    borderColor: "rgba(45, 212, 191, 0.3)",
+                  }}
+                  title="View reader telemetry analytics for this published book"
+                >
+                  <BarChart3 size={13} />
+                  <span>View Reader Analytics</span>
+                </Link>
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  style={{ padding: "6px 12px", fontSize: "0.75rem" }}
+                  onClick={() => handleQuickStatusChange("unpublished")}
+                  disabled={isUpdatingStatus}
+                >
+                  <Archive size={13} />
+                  <span>Unpublish</span>
+                </button>
+              </>
             )}
 
             <Link

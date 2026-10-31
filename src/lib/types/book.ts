@@ -13,6 +13,8 @@ export interface Book {
   created_at: string;
   updated_at: string;
   published_at: string | null;
+  author_id?: string | null;
+  submission_id?: string | null;
 }
 
 export interface BookWithGenre extends Book {
@@ -63,6 +65,7 @@ export interface BookFieldErrors {
   language?: string;
   epub?: string;
   cover?: string;
+  submission?: string;
 }
 
 export interface CreateBookInput {
@@ -74,6 +77,7 @@ export interface CreateBookInput {
   language?: string;
   epub_path?: string;
   cover_path?: string | null;
+  submission_id?: string | null;
 }
 
 export interface BookActionResponse {

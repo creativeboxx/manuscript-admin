@@ -12,6 +12,8 @@ import {
   LogOut,
   BookOpen,
   X,
+  Star,
+  BarChart3,
 } from "lucide-react";
 import styles from "./Sidebar.module.css";
 
@@ -36,6 +38,12 @@ const navItems = [
     exact: true,
   },
   {
+    name: "Analytics",
+    href: "/dashboard/analytics",
+    icon: BarChart3,
+    exact: false,
+  },
+  {
     name: "Add Book",
     href: "/dashboard/books/new",
     icon: PlusCircle,
@@ -54,6 +62,12 @@ const navItems = [
     exact: false,
   },
   {
+    name: "Reviews",
+    href: "/dashboard/reviews",
+    icon: Star,
+    exact: false,
+  },
+  {
     name: "Settings",
     href: "/dashboard/settings",
     icon: Settings,
@@ -65,6 +79,10 @@ export function Sidebar({ userEmail, role, isOpen = false, onClose }: SidebarPro
   const pathname = usePathname();
 
   const userInitial = userEmail ? userEmail.charAt(0).toUpperCase() : "A";
+  const isAdmin = role?.toLowerCase().includes("admin");
+  const visibleNavItems = isAdmin
+    ? navItems
+    : navItems.filter((item) => item.href === "/dashboard/analytics");
 
   const isItemActive = (href: string, exact: boolean) => {
     if (exact) {
@@ -85,7 +103,9 @@ export function Sidebar({ userEmail, role, isOpen = false, onClose }: SidebarPro
             </div>
             <div className={styles.brandInfo}>
               <span className={styles.brandName}>Manuscript</span>
-              <span className={styles.brandBadge}>Admin Portal</span>
+              <span className={styles.brandBadge}>
+                {isAdmin ? "Admin Portal" : "Author Portal"}
+              </span>
             </div>
           </Link>
           <button
@@ -100,7 +120,7 @@ export function Sidebar({ userEmail, role, isOpen = false, onClose }: SidebarPro
 
         <nav className={styles.navSection}>
           <div className={styles.navLabel}>Navigation</div>
-          {navItems.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = isItemActive(item.href, item.exact);
 

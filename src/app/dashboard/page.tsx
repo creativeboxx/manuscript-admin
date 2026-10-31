@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getAdminAuth } from "@/lib/auth/admin";
 import { getDashboardStatsAction } from "./actions";
 import styles from "./dashboard.module.css";
@@ -19,6 +20,11 @@ import {
 
 export default async function DashboardOverviewPage() {
   const auth = await getAdminAuth();
+
+  if (!auth.isAdmin) {
+    redirect("/dashboard/analytics");
+  }
+
   const { data: stats } = await getDashboardStatsAction();
 
   return (

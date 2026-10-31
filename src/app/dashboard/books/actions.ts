@@ -125,7 +125,7 @@ export async function getBooksAction(
     let query = supabase
       .from("books")
       .select(
-        "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, genre:genres(id, name, slug)",
+        "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, author_id, submission_id, genre:genres(id, name, slug)",
         { count: "exact" }
       );
 
@@ -198,6 +198,8 @@ export async function getBooksAction(
       created_at: string;
       updated_at: string;
       published_at: string | null;
+      author_id?: string | null;
+      submission_id?: string | null;
       genre:
         | { id: string; name: string; slug: string }
         | { id: string; name: string; slug: string }[]
@@ -218,6 +220,8 @@ export async function getBooksAction(
         created_at: item.created_at,
         updated_at: item.updated_at,
         published_at: item.published_at,
+        author_id: item.author_id ?? null,
+        submission_id: item.submission_id ?? null,
         genre: Array.isArray(item.genre) ? item.genre[0] ?? null : item.genre ?? null,
       })
     );
@@ -259,7 +263,7 @@ export async function getBookByIdAction(bookId: string): Promise<BookDetailRespo
     const { data, error } = await supabase
       .from("books")
       .select(
-        "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, genre:genres(id, name, slug)"
+        "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, author_id, submission_id, genre:genres(id, name, slug)"
       )
       .eq("id", cleanId)
       .single();
@@ -270,6 +274,8 @@ export async function getBookByIdAction(bookId: string): Promise<BookDetailRespo
     }
 
     type RawBookWithGenre = Book & {
+      author_id?: string | null;
+      submission_id?: string | null;
       genre:
         | { id: string; name: string; slug: string }
         | { id: string; name: string; slug: string }[]
@@ -290,6 +296,8 @@ export async function getBookByIdAction(bookId: string): Promise<BookDetailRespo
       created_at: row.created_at,
       updated_at: row.updated_at,
       published_at: row.published_at,
+      author_id: row.author_id ?? null,
+      submission_id: row.submission_id ?? null,
       genre: Array.isArray(row.genre) ? row.genre[0] ?? null : row.genre ?? null,
     };
 
@@ -344,6 +352,7 @@ export async function createBookAction(
   let providedBookId: string | null = null;
   let providedEpubPath: string | null = null;
   let providedCoverPath: string | null = null;
+  let providedSubmissionId: string | null = null;
   let epubFile: File | null = null;
   let coverFile: File | null = null;
 
@@ -356,6 +365,7 @@ export async function createBookAction(
     providedBookId = (input.get("id") as string || "").trim() || null;
     providedEpubPath = (input.get("epub_path") as string || "").trim() || null;
     providedCoverPath = (input.get("cover_path") as string || "").trim() || null;
+    providedSubmissionId = (input.get("submission_id") as string || "").trim() || null;
     epubFile = input.get("epub") as File | null;
     coverFile = input.get("cover") as File | null;
   } else {
@@ -367,6 +377,7 @@ export async function createBookAction(
     providedBookId = (input.id || "").trim() || null;
     providedEpubPath = (input.epub_path || "").trim() || null;
     providedCoverPath = (input.cover_path || "").trim() || null;
+    providedSubmissionId = (input.submission_id || "").trim() || null;
   }
 
   // Validate metadata fields
@@ -406,6 +417,44 @@ export async function createBookAction(
   }
 
   const supabase = await createClient();
+
+  // Author Ownership Linkage: Derive author_id exclusively server-side from public.submissions
+  let trustedAuthorId: string | null = null;
+  let trustedSubmissionId: string | null = null;
+
+  if (providedSubmissionId) {
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(providedSubmissionId)) {
+      return {
+        success: false,
+        fieldErrors: { submission: "Invalid submission identifier format." },
+      };
+    }
+
+    const { data: sub, error: subError } = await supabase
+      .from("submissions")
+      .select("id, user_id, review_status")
+      .eq("id", providedSubmissionId)
+      .single();
+
+    if (subError || !sub) {
+      return {
+        success: false,
+        error: "Referenced author submission was not found.",
+      };
+    }
+
+    if (sub.review_status !== "approved") {
+      return {
+        success: false,
+        error: "Only approved author submissions can be published to the catalogue.",
+      };
+    }
+
+    trustedAuthorId = sub.user_id;
+    trustedSubmissionId = sub.id;
+  }
 
   // -------------------------------------------------------------
   // PATH A: Direct Upload Flow (Pre-uploaded to private buckets)
@@ -530,9 +579,11 @@ export async function createBookAction(
           cover_path: cleanCoverPath,
           publication_status: "draft",
           published_at: null,
+          author_id: trustedAuthorId,
+          submission_id: trustedSubmissionId,
         })
         .select(
-          "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, genre:genres(id, name, slug)"
+          "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, author_id, submission_id, genre:genres(id, name, slug)"
         )
         .single();
 
@@ -560,6 +611,8 @@ export async function createBookAction(
       }
 
       type RawJoined = Book & {
+        author_id?: string | null;
+        submission_id?: string | null;
         genre:
           | { id: string; name: string; slug: string }
           | { id: string; name: string; slug: string }[]
@@ -580,6 +633,8 @@ export async function createBookAction(
         created_at: row.created_at,
         updated_at: row.updated_at,
         published_at: row.published_at,
+        author_id: row.author_id ?? null,
+        submission_id: row.submission_id ?? null,
         genre: Array.isArray(row.genre) ? row.genre[0] ?? null : row.genre ?? null,
       };
 
@@ -727,9 +782,11 @@ export async function createBookAction(
         cover_path: coverStoragePath,
         publication_status: "draft",
         published_at: null,
+        author_id: trustedAuthorId,
+        submission_id: trustedSubmissionId,
       })
       .select(
-        "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, genre:genres(id, name, slug)"
+        "id, title, author_name, short_description, cover_path, epub_path, language, genre_id, publication_status, created_at, updated_at, published_at, author_id, submission_id, genre:genres(id, name, slug)"
       )
       .single();
 
@@ -757,6 +814,8 @@ export async function createBookAction(
     }
 
     type RawJoined = Book & {
+      author_id?: string | null;
+      submission_id?: string | null;
       genre:
         | { id: string; name: string; slug: string }
         | { id: string; name: string; slug: string }[]
@@ -777,6 +836,8 @@ export async function createBookAction(
       created_at: row.created_at,
       updated_at: row.updated_at,
       published_at: row.published_at,
+      author_id: row.author_id ?? null,
+      submission_id: row.submission_id ?? null,
       genre: Array.isArray(row.genre) ? row.genre[0] ?? null : row.genre ?? null,
     };
 

@@ -562,13 +562,21 @@ export function SubmissionsManager({
         )}
       </div>
 
-      {/* Read-only Submission Detail Modal */}
+      {/* Submission Detail & Moderation Modal */}
       <SubmissionDetailModal
+        key={selectedSubmission ? selectedSubmission.id : "no-submission"}
         submission={selectedSubmission}
         isOpen={isDetailModalOpen}
         onClose={() => {
           setIsDetailModalOpen(false);
           setSelectedSubmission(null);
+        }}
+        onSubmissionUpdated={(updated) => {
+          setSelectedSubmission(updated);
+          setSubmissions((prev) =>
+            prev.map((sub) => (sub.id === updated.id ? updated : sub))
+          );
+          fetchSubmissions();
         }}
       />
     </div>
