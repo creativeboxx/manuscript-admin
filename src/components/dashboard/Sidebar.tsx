@@ -8,6 +8,7 @@ import {
   PlusCircle,
   Inbox,
   Tags,
+  Star,
   Settings,
   LogOut,
   BookOpen,
@@ -51,6 +52,12 @@ const navItems = [
     name: "Genres",
     href: "/dashboard/genres",
     icon: Tags,
+    exact: false,
+  },
+  {
+    name: "Reviews",
+    href: "/dashboard/reviews",
+    icon: Star,
     exact: false,
   },
   {
