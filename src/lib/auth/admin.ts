@@ -69,12 +69,12 @@ export async function getAdminAuth(): Promise<AdminVerificationResult> {
 
 /**
  * Server-side guard to strictly require admin access.
- * Redirects to /login if unauthenticated.
+ * Redirects to /login if unauthenticated or unauthorized.
  */
 export async function requireAdmin(): Promise<{ user: User; role: string }> {
   const result = await getAdminAuth();
 
-  if (!result.user) {
+  if (!result.user || !result.isAdmin) {
     redirect("/login");
   }
 
